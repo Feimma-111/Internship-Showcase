@@ -1,0 +1,140 @@
+import { useEffect, useState } from "react";
+import type { PageProps } from "../App";
+import { api, type Settings as SettingsData } from "../api";
+import { ErrorText, Spinner, toast } from "../components/ui";
+import { applyTheme, useAsync } from "../hooks";
+
+export function Settings({ ai, refreshAI, changed }: PageProps) {
+  const loaded = useAsync(api.settings, []);
+  const [s, setS] = useState<SettingsData | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [testing, setTesting] = useState(false);
+
+  useEffect(() => {
+    if (loaded.data) setS(loaded.data);
+  }, [loaded.data]);
+
+  const save = async (patch: Partial<SettingsData>, message = "Saved") => {
+    setError(null);
+    try {
+      const next = await api.saveSettings(patch);
+      setS(next);
+      toast(message);
+      if ("theme" in patch) applyTheme(next.theme);
+      if ("ai_url" in patch || "ai_fallback" in patch || "ai_model" in patch) refreshAI();
+      if ("ghost_days" in patch || "stall_days" in patch) changed();
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  };
+
+  const test = async () => {
+    setTesting(true);
+    refreshAI();
+    window.setTimeout(() => setTesting(false), 3500);
+  };
+
+  if (!s) return loaded.error ? <ErrorText error={loaded.error} /> : <Spinner label="Loading" />;
+  return (
+    <div className="stack">
+      <div className="page-head"><div><h1>Settings</h1></div></div>
+      <ErrorText error={error} />
+
+      <section className="card stack">
+        <div className="card-head" style={{ marginBottom: 0 }}><h2>Local AI</h2>
+          <span className="hint">Ollama on a computer you own; nothing goes to a cloud service</span></div>
+        <div className={`banner ${ai?.on ? (ai.fallback ? "warn" : "") : "bad"}`}>
+          {ai?.on
+            ? ai.fallback
+              ? `Your PC isn't answering, so ${ai.model} on this Mac is being used.`
+              : `Connected to ${ai.model} at ${ai.url}.`
+            : `Not connected: ${ai?.reason ?? "checking…"}`}
+        </div>
+        <AddressField value={s.ai_url} onSave={(ai_url) => save({ ai_url }, ai_url ? "AI address saved" : "AI turned off")} />
+        <label className="row small" style={{ gap: 8 }}>
+          <input type="checkbox" checked={s.ai_fallback} onChange={(e) => save({ ai_fallback: e.target.checked })} />
+          When the PC is off, use Ollama on this Mac if it has one
+        </label>
+        <label className="lbl" style={{ maxWidth: 360 }}>
+          Model
+          <select className="field" value={s.ai_model} onChange={(e) => save({ ai_model: e.target.value }, "Model saved")}>
+            <option value="">Automatic (first installed)</option>
+            {s.ai_model && !ai?.models?.includes(s.ai_model) && <option value={s.ai_model}>{s.ai_model} (not on this host)</option>}
+            {ai?.models?.map((m) => <option key={m} value={m}>{m}</option>)}
+          </select>
+        </label>
+        <div className="row">
+          <button className="btn" onClick={test} disabled={testing}>Test connection</button>
+          {testing && <Spinner label="Checking" />}
+        </div>
+        <p className="hint">
+          On the PC: run <code>ollama pull qwen3:14b</code>, set <code>OLLAMA_HOST</code> to its Tailscale address
+          (<code>tailscale ip -4</code>), and restart Ollama. Then enter <code>http://100.x.y.z:11434</code> above.
+          The same setup as Finance Tracker works here.
+        </p>
+      </section>
+
+      <section className="card stack">
+        <h2>Ghost rules</h2>
+        <div className="form-grid">
+          <NumberSetting label="Ghosted after (days with no reply)" value={s.ghost_days} min={7} max={180}
+            onSave={(ghost_days) => save({ ghost_days })} />
+          <NumberSetting label="Stalled after an OA/interview (days)" value={s.stall_days} min={7} max={120}
+            onSave={(stall_days) => save({ stall_days })} />
+        </div>
+        <p className="hint">The Ghosted page suggests a cutoff from how long companies have actually taken to answer you.</p>
+      </section>
+
+      <section className="card stack">
+        <h2>Appearance</h2>
+        <div className="segmented" role="group">
+          {(["system", "light", "dark"] as const).map((t) => (
+            <button key={t} aria-pressed={s.theme === t} onClick={() => save({ theme: t }, "Theme saved")}>
+              {t[0].toUpperCase() + t.slice(1)}
+            </button>
+          ))}
+        </div>
+      </section>
+
+      <section className="card stack">
+        <h2>Your data</h2>
+        <p className="small">
+          Stored in one file on this Mac: <code>~/Library/Application Support/Internship Showcase/showcase.db</code>.
+          It's outside the project folder, so deleting or re-cloning the project can't touch it.
+        </p>
+      </section>
+    </div>
+  );
+}
+
+function AddressField({ value, onSave }: { value: string; onSave: (v: string) => void }) {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => setDraft(value), [value]);
+  return (
+    <form className="row" style={{ flexWrap: "nowrap", maxWidth: 560 }} onSubmit={(e) => { e.preventDefault(); onSave(draft.trim()); }}>
+      <label className="lbl" style={{ flex: 1 }}>
+        Ollama address (your PC)
+        <input className="field" value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="http://100.x.y.z:11434" />
+      </label>
+      <button className="btn" style={{ alignSelf: "flex-end" }} disabled={draft.trim() === value}>Save</button>
+    </form>
+  );
+}
+
+function NumberSetting({ label, value, min, max, onSave }: {
+  label: string; value: number; min: number; max: number; onSave: (v: number) => void;
+}) {
+  const [draft, setDraft] = useState(String(value));
+  useEffect(() => setDraft(String(value)), [value]);
+  const n = Number(draft);
+  const valid = Number.isInteger(n) && n >= min && n <= max;
+  return (
+    <label className="lbl">
+      {label}
+      <div className="row" style={{ flexWrap: "nowrap" }}>
+        <input className="field" type="number" min={min} max={max} value={draft} onChange={(e) => setDraft(e.target.value)} />
+        <button className="btn" disabled={!valid || n === value} onClick={() => onSave(n)}>Save</button>
+      </div>
+    </label>
+  );
+}

@@ -1,0 +1,14 @@
+# Your data lives in ~/Library/Application Support/Internship Showcase, never here
+*.db
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# Frontend: installed packages and build output
+frontend/node_modules/
+frontend/dist/
+*.tsbuildinfo
+
+.DS_Store

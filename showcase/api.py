@@ -1,0 +1,555 @@
+"""The web API, and the website itself (frontend/dist) when it's been built.
+
+Run with `python main.py` (see README). Everything is served on 127.0.0.1 only.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from datetime import date, timedelta
+from typing import Any, Dict, Iterator, List, Optional
+
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+from . import ai, importer, insights, odds, resume
+from .models import LABELS, STATUSES, parse_date
+from .paths import FRONTEND_DIST, database_path
+from .store import Store
+
+app = FastAPI(title="Internship Showcase")
+
+
+def get_store() -> Iterator[Store]:
+    store = Store(database_path())
+    try:
+        yield store
+    finally:
+        store.close()
+
+
+def today() -> date:
+    return date.today()
+
+
+# ------------------------------------------------------------------ settings
+
+DEFAULTS = {"ai_url": ai.LOCAL_URL, "ai_model": "", "ai_fallback": "1", "ghost_days": "30", "stall_days": "21",
+            "theme": "system"}
+
+
+def settings_of(store: Store) -> Dict[str, Any]:
+    raw = {k: store.get_setting(k, v) for k, v in DEFAULTS.items()}
+    return {
+        "ai_url": raw["ai_url"],
+        "ai_model": raw["ai_model"],
+        "ai_fallback": raw["ai_fallback"] == "1",
+        "ghost_days": int(raw["ghost_days"]),
+        "stall_days": int(raw["stall_days"]),
+        "theme": raw["theme"],
+    }
+
+
+class SettingsIn(BaseModel):
+    ai_url: Optional[str] = Field(None, description="Ollama address; '' turns the AI off")
+    ai_model: Optional[str] = None
+    ai_fallback: Optional[bool] = None
+    ghost_days: Optional[int] = Field(None, ge=7, le=180)
+    stall_days: Optional[int] = Field(None, ge=7, le=120)
+    theme: Optional[str] = Field(None, pattern="^(system|light|dark)$")
+
+
+@app.get("/api/settings")
+def get_settings(store: Store = Depends(get_store)) -> Dict[str, Any]:
+    return settings_of(store)
+
+
+@app.put("/api/settings")
+def put_settings(body: SettingsIn, store: Store = Depends(get_store)) -> Dict[str, Any]:
+    if body.ai_url is not None:
+        try:
+            store.set_setting("ai_url", ai.normalize_url(body.ai_url) if body.ai_url.strip() else "")
+        except ValueError as exc:
+            raise HTTPException(400, str(exc))
+        ai.forget_status()
+    if body.ai_model is not None:
+        store.set_setting("ai_model", body.ai_model)
+    if body.ai_fallback is not None:
+        store.set_setting("ai_fallback", "1" if body.ai_fallback else "0")
+        ai.forget_status()
+    for key in ("ghost_days", "stall_days", "theme"):
+        value = getattr(body, key)
+        if value is not None:
+            store.set_setting(key, str(value))
+    return settings_of(store)
+
+
+def connection(store: Store, *, fresh: bool = False) -> ai.Connection:
+    s = settings_of(store)
+    return ai.connect(s["ai_url"], s["ai_model"], s["ai_fallback"], fresh=fresh)
+
+
+def try_connection(store: Store) -> Optional[ai.Connection]:
+    try:
+        return connection(store)
+    except ai.AIUnavailable:
+        return None
+
+
+@app.get("/api/ai/status")
+def ai_status(fresh: bool = False, store: Store = Depends(get_store)) -> Dict[str, Any]:
+    s = settings_of(store)
+    try:
+        conn = connection(store, fresh=fresh)
+        models = conn.client.models()
+    except ai.AIError as exc:
+        return {"on": False, "reason": str(exc), "configured_url": s["ai_url"]}
+    return {"on": True, "url": conn.url, "model": conn.model, "models": models, "fallback": conn.fallback,
+            "configured_url": s["ai_url"]}
+
+
+# ------------------------------------------------------------------ applications
+
+def enrich(app_row: Dict[str, Any], s: Dict[str, Any], day: date) -> Dict[str, Any]:
+    top = insights.furthest(app_row)
+    return {
+        **app_row,
+        "status_label": LABELS[app_row["status"]],
+        "furthest": top,
+        "furthest_label": LABELS[top],
+        "last_activity": insights.last_activity(app_row),
+        "ghost": insights.ghost_state(app_row, day, s["ghost_days"], s["stall_days"]),
+        "family": insights.role_family(app_row["role"]),
+    }
+
+
+class ApplicationIn(BaseModel):
+    company: str = Field(..., min_length=1, max_length=200)
+    role: str = Field(..., min_length=1, max_length=200)
+    status: str = "applied"
+    applied_on: Optional[str] = None
+    location: str = ""
+    url: str = ""
+    notes: str = ""
+
+
+class ApplicationPatch(BaseModel):
+    company: Optional[str] = Field(None, min_length=1, max_length=200)
+    role: Optional[str] = Field(None, min_length=1, max_length=200)
+    applied_on: Optional[str] = None
+    location: Optional[str] = None
+    url: Optional[str] = None
+    notes: Optional[str] = None
+
+
+class StatusIn(BaseModel):
+    status: str
+    on_date: Optional[str] = None
+    note: str = ""
+
+
+def _iso(value: Optional[str], field: str) -> Optional[str]:
+    if not value:
+        return None
+    parsed = parse_date(value)
+    if not parsed:
+        raise HTTPException(400, f"{field}: use a date like 2026-09-14")
+    if parsed > today():
+        raise HTTPException(400, f"{field} can't be in the future")
+    return parsed.isoformat()
+
+
+@app.get("/api/applications")
+def list_applications(store: Store = Depends(get_store)) -> List[Dict[str, Any]]:
+    s, day = settings_of(store), today()
+    return [enrich(a, s, day) for a in store.list_applications()]
+
+
+@app.post("/api/applications")
+def add_application(body: ApplicationIn, store: Store = Depends(get_store)) -> Dict[str, Any]:
+    if body.status not in STATUSES:
+        raise HTTPException(400, "unknown status")
+    fields = body.model_dump()
+    fields["applied_on"] = _iso(body.applied_on, "Date applied")
+    app_id = store.add_application(fields)
+    return enrich(store.get_application(app_id), settings_of(store), today())
+
+
+def _app_or_404(store: Store, app_id: int) -> Dict[str, Any]:
+    found = store.get_application(app_id)
+    if not found:
+        raise HTTPException(404, "application not found")
+    return found
+
+
+@app.get("/api/applications/{app_id}")
+def get_application(app_id: int, store: Store = Depends(get_store)) -> Dict[str, Any]:
+    return enrich(_app_or_404(store, app_id), settings_of(store), today())
+
+
+@app.patch("/api/applications/{app_id}")
+def patch_application(app_id: int, body: ApplicationPatch, store: Store = Depends(get_store)) -> Dict[str, Any]:
+    _app_or_404(store, app_id)
+    fields = body.model_dump(exclude_unset=True)
+    if "applied_on" in fields:
+        fields["applied_on"] = _iso(fields["applied_on"], "Date applied")
+    store.update_application(app_id, fields)
+    return enrich(store.get_application(app_id), settings_of(store), today())
+
+
+@app.post("/api/applications/{app_id}/status")
+def set_status(app_id: int, body: StatusIn, store: Store = Depends(get_store)) -> Dict[str, Any]:
+    _app_or_404(store, app_id)
+    if body.status not in STATUSES:
+        raise HTTPException(400, "unknown status")
+    store.set_status(app_id, body.status, _iso(body.on_date, "Date"), note=body.note.strip())
+    return enrich(store.get_application(app_id), settings_of(store), today())
+
+
+@app.post("/api/applications/{app_id}/snooze")
+def snooze(app_id: int, days: int = Query(14, ge=1, le=90), store: Store = Depends(get_store)) -> Dict[str, Any]:
+    _app_or_404(store, app_id)
+    store.update_application(app_id, {"snoozed_until": (today() + timedelta(days=days)).isoformat()})
+    return enrich(store.get_application(app_id), settings_of(store), today())
+
+
+@app.delete("/api/applications/{app_id}/events/{event_id}")
+def delete_event(app_id: int, event_id: int, store: Store = Depends(get_store)) -> Dict[str, Any]:
+    _app_or_404(store, app_id)
+    store.delete_event(app_id, event_id)
+    return enrich(store.get_application(app_id), settings_of(store), today())
+
+
+@app.delete("/api/applications/{app_id}")
+def delete_application(app_id: int, store: Store = Depends(get_store)) -> Dict[str, bool]:
+    _app_or_404(store, app_id)
+    store.delete_application(app_id)
+    return {"ok": True}
+
+
+class ImportIn(BaseModel):
+    text: str = Field(..., max_length=5_000_000)
+    mapping: Optional[Dict[str, Optional[int]]] = None
+
+
+@app.post("/api/import/preview")
+def import_preview(body: ImportIn) -> Dict[str, Any]:
+    try:
+        return importer.preview(body.text, body.mapping)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+
+
+@app.post("/api/import/commit")
+def import_commit(body: ImportIn, store: Store = Depends(get_store)) -> Dict[str, Any]:
+    if not body.mapping or body.mapping.get("company") is None or body.mapping.get("role") is None:
+        raise HTTPException(400, "choose the company and role columns first")
+    try:
+        return importer.commit(store, body.text, body.mapping, today())
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+
+
+# ------------------------------------------------------------------ showcase + ghosts
+
+@app.get("/api/overview")
+def overview(store: Store = Depends(get_store)) -> Dict[str, Any]:
+    s = settings_of(store)
+    data = insights.overview(store.list_applications(), today(), s["ghost_days"], s["stall_days"])
+    profile = store.get_profile()
+    data["profile"] = {k: profile.get(k) for k in ("name", "school", "major", "grad_month", "highlights")}
+    data["brag"] = _cached_brag(store, data, profile)
+    return data
+
+
+def _brag_key(facts: str) -> str:
+    return hashlib.sha256(facts.encode()).hexdigest()[:16]
+
+
+def _cached_brag(store: Store, data: Dict[str, Any], profile: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    cached = store.get_json("brag")
+    if not cached:
+        return None
+    cached["stale"] = cached.get("key") != _brag_key(insights.brag_facts(data, profile))
+    return cached
+
+
+@app.post("/api/brag")
+def write_brag(store: Store = Depends(get_store)) -> Dict[str, Any]:
+    s = settings_of(store)
+    data = insights.overview(store.list_applications(), today(), s["ghost_days"], s["stall_days"])
+    if not data["counts"]["applied"]:
+        raise HTTPException(400, "add some applications first")
+    profile = store.get_profile()
+    facts = insights.brag_facts(data, profile)
+    try:
+        conn = connection(store)
+        answer = conn.client.structured(conn.model, ai.BRAG_PROMPT, f"Write my summary.\n\n{facts}", ai.BRAG_SCHEMA,
+                                        temperature=0.5)
+    except ai.AIError as exc:
+        raise HTTPException(503, f"AI: {exc}")
+    summary = ai.first_sentences(str(answer.get("summary") or ""), 4)
+    result = {
+        "headline": str(answer.get("headline") or "").strip(),
+        "summary": summary if not ai.unverified_numbers(summary, facts) else "",
+        "wins": ai.checked(ai.items(answer.get("wins"), 4), facts),
+        "model": conn.model,
+        "key": _brag_key(facts),
+        "written_on": today().isoformat(),
+    }
+    store.set_json("brag", result)
+    return {**result, "stale": False}
+
+
+@app.get("/api/ghosts")
+def ghosts(store: Store = Depends(get_store)) -> Dict[str, Any]:
+    s = settings_of(store)
+    return insights.ghost_report(store.list_applications(), today(), s["ghost_days"], s["stall_days"])
+
+
+class BulkGhostIn(BaseModel):
+    ids: List[int] = Field(..., max_length=1000)
+
+
+@app.post("/api/ghosts/confirm")
+def confirm_ghosts(body: BulkGhostIn, store: Store = Depends(get_store)) -> Dict[str, int]:
+    """Mark several applications as ghosted at once."""
+    done = 0
+    for app_id in body.ids:
+        found = store.get_application(app_id)
+        if found and found["status"] in ("applied", "oa", "screen", "interview", "final"):
+            store.set_status(app_id, "ghosted", today().isoformat())
+            done += 1
+    return {"marked": done}
+
+
+# ------------------------------------------------------------------ resume + profile
+
+@app.get("/api/resume")
+def get_resume(store: Store = Depends(get_store)) -> Dict[str, Any]:
+    stored = store.get_resume()
+    return {"resume": {k: stored[k] for k in ("filename", "parsed_by", "uploaded_at")} | {"chars": len(stored["text"])}
+            if stored else None, "profile": store.get_profile()}
+
+
+@app.get("/api/resume/text")
+def get_resume_text(store: Store = Depends(get_store)) -> Dict[str, str]:
+    stored = store.get_resume()
+    if not stored:
+        raise HTTPException(404, "no resume uploaded")
+    return {"text": stored["text"]}
+
+
+@app.post("/api/resume")
+async def upload_resume(request: Request, filename: str = Query(..., max_length=200), use_ai: bool = True,
+                        store: Store = Depends(get_store)) -> Dict[str, Any]:
+    data = await request.body()
+    try:
+        text = resume.extract_text(filename, data)
+    except resume.ResumeError as exc:
+        raise HTTPException(400, str(exc))
+    parsed = resume.read_rules(text)
+    parsed_by, ai_note = "rules", None
+    if use_ai:
+        conn = try_connection(store)
+        if conn:
+            try:
+                answer = conn.client.structured(conn.model, ai.RESUME_PROMPT, f"Resume:\n\n{text[:12000]}",
+                                                ai.RESUME_SCHEMA)
+                parsed = resume.merge(parsed, answer, text)
+                parsed_by = conn.model
+            except ai.AIError as exc:
+                ai_note = f"The AI couldn't read it ({exc}), so it was read with built-in rules."
+        else:
+            ai_note = "The AI is off, so the resume was read with built-in rules. Check the fields below."
+    store.save_resume(filename, text, parsed, parsed_by)
+    profile = resume.profile_from(parsed, store.get_profile())
+    store.save_profile(profile)
+    return {**get_resume(store), "note": ai_note}
+
+
+@app.delete("/api/resume")
+def delete_resume(store: Store = Depends(get_store)) -> Dict[str, bool]:
+    store.delete_resume()
+    return {"ok": True}
+
+
+class ProfileIn(BaseModel):
+    name: Optional[str] = None
+    school: Optional[str] = None
+    degree: Optional[str] = Field(None, pattern="^(associate|bachelor|master|phd)?$")
+    major: Optional[str] = None
+    grad_month: Optional[str] = Field(None, pattern=r"^(\d{4}-\d{2})?$")
+    gpa: Optional[float] = Field(None, ge=0, le=4.0)
+    needs_sponsorship: Optional[bool] = None
+    skills: List[str] = Field(default_factory=list, max_length=200)
+    internships: int = Field(0, ge=0, le=20)
+    other_roles: int = Field(0, ge=0, le=20)
+    projects: int = Field(0, ge=0, le=50)
+    highlights: List[str] = Field(default_factory=list, max_length=12)
+    target_roles: List[str] = Field(default_factory=list, max_length=20)
+
+
+@app.put("/api/profile")
+def put_profile(body: ProfileIn, store: Store = Depends(get_store)) -> Dict[str, Any]:
+    """Change the fields sent; anything left out (including what the resume
+    listed, like experiences) stays as it was."""
+    profile = store.get_profile()
+    values = body.model_dump(exclude_unset=True)
+    if "skills" in values:
+        values["skills"] = list(dict.fromkeys(s.strip() for s in values["skills"] if s.strip()))
+    for key in ("degree", "grad_month"):
+        if key in values:
+            values[key] = values[key] or None
+    profile.update(values)
+    store.save_profile(profile)
+    return profile
+
+
+# ------------------------------------------------------------------ odds checks
+
+class OddsIn(BaseModel):
+    job_text: str = Field(..., min_length=80, max_length=40000)
+    company: str = Field("", max_length=200)
+    role: str = Field("", max_length=200)
+    application_id: Optional[int] = None
+    selectivity: Optional[str] = Field(None, pattern="^(typical|selective|elite)$")
+    use_ai: bool = True
+
+
+def _score(store: Store, record: Dict[str, Any], selectivity: str) -> Dict[str, Any]:
+    stored = store.get_resume()
+    return odds.score(store.get_profile(), record["requirements"], stored["text"] if stored else "", selectivity,
+                      odds.track_record(store.list_applications(), record["company"], record["role"]))
+
+
+@app.post("/api/odds")
+def check_odds(body: OddsIn, store: Store = Depends(get_store)) -> Dict[str, Any]:
+    if not store.get_profile().get("skills") and not store.get_resume():
+        raise HTTPException(400, "upload your resume first (Resume page) so there's something to compare")
+    company, role = body.company.strip(), body.role.strip()
+    if body.application_id:
+        linked = _app_or_404(store, body.application_id)
+        company, role = company or linked["company"], role or linked["role"]
+
+    requirements = odds.read_rules(body.job_text)
+    model, note = "rules", None
+    if body.use_ai:
+        conn = try_connection(store)
+        if conn:
+            try:
+                answer = conn.client.structured(conn.model, ai.JOB_PROMPT,
+                                                f"Job posting:\n\n<<<\n{body.job_text[:16000]}\n>>>", ai.JOB_SCHEMA)
+                requirements = odds.merge_ai(requirements, answer, body.job_text)
+                model = conn.model
+            except ai.AIError as exc:
+                note = f"The AI couldn't read the posting ({exc}); built-in rules were used."
+        else:
+            note = "The AI is off, so the posting was read with built-in rules."
+    company = company or requirements.get("company") or ""
+    role = role or requirements.get("role") or ""
+    selectivity = body.selectivity or odds.guess_selectivity(company)
+    record = {"application_id": body.application_id, "company": company or "Unknown company",
+              "role": role or "Internship", "job_text": body.job_text, "requirements": requirements,
+              "model": model, "summary": None}
+    record["result"] = _score(store, record, selectivity)
+    analysis_id = store.add_analysis(record)
+    return {**store.get_analysis(analysis_id), "note": note}
+
+
+@app.get("/api/odds")
+def list_odds(store: Store = Depends(get_store)) -> List[Dict[str, Any]]:
+    return [{k: a[k] for k in ("id", "company", "role", "created_at", "application_id")}
+            | {"score": a["result"]["score"], "band": a["result"]["band"], "band_label": a["result"]["band_label"]}
+            for a in store.list_analyses()]
+
+
+def _analysis_or_404(store: Store, analysis_id: int) -> Dict[str, Any]:
+    found = store.get_analysis(analysis_id)
+    if not found:
+        raise HTTPException(404, "odds check not found")
+    return found
+
+
+@app.get("/api/odds/{analysis_id}")
+def get_odds(analysis_id: int, store: Store = Depends(get_store)) -> Dict[str, Any]:
+    return _analysis_or_404(store, analysis_id)
+
+
+class RescoreIn(BaseModel):
+    selectivity: Optional[str] = Field(None, pattern="^(typical|selective|elite)$")
+    required_skills: Optional[List[str]] = Field(None, max_length=60)
+    preferred_skills: Optional[List[str]] = Field(None, max_length=60)
+
+
+@app.post("/api/odds/{analysis_id}/rescore")
+def rescore(analysis_id: int, body: RescoreIn, store: Store = Depends(get_store)) -> Dict[str, Any]:
+    """Score again, e.g. after editing your profile, changing the company's
+    selectivity, or correcting the skills read from the posting."""
+    record = _analysis_or_404(store, analysis_id)
+    for key in ("required_skills", "preferred_skills"):
+        value = getattr(body, key)
+        if value is not None:
+            record["requirements"][key] = list(dict.fromkeys(v.strip() for v in value if v.strip()))
+    result = _score(store, record, body.selectivity or record["result"]["selectivity"])
+    with store.db:
+        store.db.execute("UPDATE analyses SET result = ?, requirements = ?, summary = NULL WHERE id = ?",
+                         (json.dumps(result), json.dumps(record["requirements"]), analysis_id))
+    return store.get_analysis(analysis_id)
+
+
+@app.post("/api/odds/{analysis_id}/summary")
+def odds_summary(analysis_id: int, use_ai: bool = True, store: Store = Depends(get_store)) -> Dict[str, Any]:
+    record = _analysis_or_404(store, analysis_id)
+    result = record["result"]
+    fallback = odds.template_summary(result)
+    if use_ai:
+        facts = odds.facts(result, record["company"], record["role"])
+        try:
+            conn = connection(store)
+            answer = conn.client.structured(conn.model, ai.VERDICT_PROMPT, f"Explain my odds.\n\n{facts}",
+                                            ai.VERDICT_SCHEMA, temperature=0.3)
+        except ai.AIError as exc:
+            summary = {**fallback, "by": "rules", "note": f"AI: {exc}"}
+        else:
+            headline = str(answer.get("headline") or "").strip()
+            summary = {
+                "headline": headline if headline and not ai.unverified_numbers(headline, facts) else fallback["headline"],
+                "strengths": ai.checked(ai.items(answer.get("strengths"), 3), facts) or fallback["strengths"],
+                "gaps": ai.checked(ai.items(answer.get("gaps"), 3), facts) or fallback["gaps"],
+                "next_steps": ai.checked(ai.items(answer.get("next_steps"), 3), facts) or fallback["next_steps"],
+                "by": conn.model,
+            }
+    else:
+        summary = {**fallback, "by": "rules"}
+    store.set_analysis_summary(analysis_id, summary, summary["by"])
+    return store.get_analysis(analysis_id)
+
+
+@app.delete("/api/odds/{analysis_id}")
+def delete_odds(analysis_id: int, store: Store = Depends(get_store)) -> Dict[str, bool]:
+    _analysis_or_404(store, analysis_id)
+    store.delete_analysis(analysis_id)
+    return {"ok": True}
+
+
+@app.get("/api/meta")
+def meta() -> Dict[str, Any]:
+    return {"statuses": [{"key": s, "label": LABELS[s]} for s in STATUSES],
+            "selectivity": [{"key": k, "label": v} for k, v in odds.SELECTIVITY.items()]}
+
+
+# ------------------------------------------------------------------ the website
+
+if FRONTEND_DIST.is_dir():
+    app.mount("/assets", StaticFiles(directory=FRONTEND_DIST / "assets"), name="assets")
+
+    @app.get("/{path:path}", include_in_schema=False)
+    def site(path: str) -> FileResponse:
+        target = (FRONTEND_DIST / path).resolve()
+        if path and target.is_file() and FRONTEND_DIST.resolve() in target.parents:
+            return FileResponse(target)
+        return FileResponse(FRONTEND_DIST / "index.html")
