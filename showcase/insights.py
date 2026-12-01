@@ -135,25 +135,192 @@ def response_timing(apps: Sequence[Dict[str, Any]], ghost_days: int) -> Dict[str
         return out
     out["median_days"] = round(statistics.median(days))
     out["within_threshold_pct"] = round(100 * sum(d <= ghost_days for d in days) / len(days))
-    if len(days) >= 5:
-        # The day by which 90% of your answers had arrived: past it, more
-        # waiting rarely changes anything.
-        index = min(len(days) - 1, max(0, round(0.9 * len(days)) - 1))
-        out["p90_days"] = days[index]
+    if p90(days) is not None:
+        out["p90_days"] = p90(days)
     return out
 
 
+def p90(days: Sequence[int]) -> Optional[int]:
+    """The day by which 90% of your answers had arrived (past it, more waiting
+    rarely changes anything). Needs 5 or more answers to mean something."""
+    if len(days) < 5:
+        return None
+    ordered = sorted(days)
+    return ordered[min(len(ordered) - 1, max(0, round(0.9 * len(ordered)) - 1))]
+
+
+# ------------------------------------------------------------------ what to do about a ghost
+
+FOLLOW_UP_WAIT = 10   # days to give a follow-up before letting go
+LONG_SILENCE = 60     # past this much silence, stop chasing
+
+ACTIONS = {           # in the order the page lists them: the time-sensitive ones first
+    "follow_up": "Follow up once",
+    "wait": "Give it a little longer",
+    "reapply": "Let it go, reapply next season",
+    "let_go": "Let it go",
+}
+
+_SINCE = {"oa": "their online assessment", "screen": "your recruiter screen", "interview": "your interview",
+          "final": "your final round"}
+_REACHED = {"screen": "a recruiter screen", "interview": "an interview", "final": "the final round",
+            "offer": "an offer", "accepted": "an offer"}
+_TALKING = ("screen", "interview", "final", "offer")   # stages where a person at the company knows you
+
+
+def company_key(name: str) -> str:
+    """'Globex, Inc.' and 'globex' are the same company."""
+    key = re.sub(r"[^a-z0-9 ]", " ", name.lower())
+    key = re.sub(r"\b(inc|llc|ltd|corp|corporation|co|company|plc)\b", " ", key)
+    return " ".join(key.split())
+
+
+def _day(d: date) -> str:
+    return f"{d:%B} {d.day}"
+
+
+def _note(app: Dict[str, Any], me: str, via: Optional[Dict[str, Any]] = None) -> str:
+    """A short follow-up message to copy. Brackets mark what you fill in."""
+    company, role = app["company"], app["role"]
+    applied = _d(app.get("applied_on"))
+    on = f" on {_day(applied)}" if applied else ""
+    if via:
+        body = (f"Thanks again for your help with the {via['role']} process. I also applied for the {role} "
+                f"position{on} and haven't heard back yet. Could you check where it stands, or point me to the "
+                f"right person?")
+    elif app["status"] == "oa":
+        body = (f"I'm following up on the {role} position after the online assessment. I'm still very interested "
+                f"in joining {company}. Is there any update on next steps?")
+    elif app["status"] != "applied":
+        stage = {"screen": "speaking with you", "interview": "my interview", "final": "the final round"}[app["status"]]
+        body = (f"I'm following up on the {role} position. I enjoyed {stage} and I'm still very interested in "
+                f"joining {company}. Is there any update on the timeline?")
+    else:
+        body = (f"I applied for the {role} position{on} and wanted to say I'm still very interested in joining "
+                f"{company}. Is there anything else I can share to help with my application?")
+    return f"Hi [name],\n\n{body}\n\nThank you,\n{me or '[Your name]'}"
+
+
+def ghost_advice(app: Dict[str, Any], state: Dict[str, Any], apps: Sequence[Dict[str, Any]], today: date,
+                 answer_days: Sequence[int], me: str = "") -> Dict[str, Any]:
+    """What to do about one ghosted or stalled application: follow up, wait,
+    or let it go. Fixed rules over your own data; every date and count is
+    worked out here, so the advice is the same each time you look."""
+    days, mid = state["days_silent"], state["mid_process"]
+    company = app["company"]
+    last = _d(state["last_activity"])
+    followed = _d(app.get("followed_up_on"))
+    if followed and followed < last:
+        followed = None   # a nudge from before the latest news doesn't count
+
+    key = company_key(company)
+    others = [a for a in apps if a["id"] != app["id"] and company_key(a["company"]) == key]
+    talking = [a for a in others if a["status"] in _TALKING]
+    answered = [a for a in others if heard_back(a)]
+    far = [a for a in [app, *others] if rank(furthest(a)) >= STAGE_RANK["screen"]]
+
+    why = [f"No news for {days} days since {_SINCE[app['status']]}." if mid
+           else f"No reply in the {days} days since you applied."]
+    late = p90(answer_days)
+
+    def done(action: str, steps: List[str], *, until: Optional[date] = None, note: Optional[str] = None):
+        return {"action": action, "label": ACTIONS[action], "why": why, "steps": steps,
+                "wait_until": until.isoformat() if until else None, "note": note}
+
+    def let_go(reason: str) -> Dict[str, Any]:
+        why.append(reason)
+        if not mid and late is not None and days > late:
+            why.append(f"9 in 10 of the answers you've received came within {late} days.")
+        if far:
+            best = max(far, key=lambda a: rank(furthest(a)))
+            where = "here" if best is app else f"with them for {best['role']}"
+            why.append(f"You reached {_REACHED[furthest(best)]} {where}, so they've seen you as a real candidate.")
+            return done("reapply", [
+                "Mark it ghosted.",
+                "Send your recruiter a short thank-you and ask to be kept in mind for next season. "
+                "It keeps the door open.",
+                f"When {company} posts next season's internships, apply early, with a referral if you can get one.",
+            ])
+        return done("let_go", [
+            "Mark it ghosted so it stops counting as open, and put the time into new applications.",
+            f"If you know someone at {company}, ask about a referral for a future opening instead of chasing this one.",
+        ])
+
+    follow_by = today + timedelta(days=FOLLOW_UP_WAIT)
+    after_note = f"Press “I followed up” once it's sent. If nothing comes back by {_day(follow_by)}, let it go."
+
+    # 1. You've already nudged them.
+    if followed:
+        waited = (today - followed).days
+        if waited < FOLLOW_UP_WAIT:
+            until = followed + timedelta(days=FOLLOW_UP_WAIT)
+            why.append(f"You followed up on {_day(followed)}.")
+            return done("wait", [f"Give them until {_day(until)} to answer.", "If nothing comes back, let it go."],
+                        until=until)
+        return let_go(f"You followed up on {_day(followed)} and heard nothing in the {waited} days since.")
+
+    # 2. Too long to chase.
+    if days >= LONG_SILENCE:
+        return let_go("A reply this late is unlikely, and a nudge now rarely changes the outcome.")
+
+    # 3. Someone at the company already knows you from another application.
+    if talking:
+        other = max(talking, key=lambda a: rank(a["status"]))
+        why.append(f"You have an offer from {company} for {other['role']}." if other["status"] == "offer"
+                   else f"You're at the {LABELS[other['status']].lower()} stage with {company} for {other['role']}.")
+        return done("follow_up", [
+            "Ask that recruiter about this application. They can check on it from the inside.",
+            after_note,
+        ], note=_note(app, me, via=other))
+
+    # 4. Mid-process: they've spent time on you, so a check-in is normal.
+    if mid:
+        why.append("Asking where things stand after an assessment is normal and costs you nothing."
+                   if app["status"] == "oa" else
+                   "They've already spent time talking to you, so a short check-in is normal at this point.")
+        return done("follow_up", [
+            "Reply to the email that sent the assessment (or a recruiter there): say you're still interested and "
+            "ask about next steps." if app["status"] == "oa" else
+            "Email your recruiter or interviewer: thank them, say you're still interested, and ask about the timeline.",
+            after_note,
+        ], note=_note(app, me))
+
+    # 5. Your own history says answers still arrive this late.
+    if late is not None and days < late:
+        later = sum(d > days for d in answer_days)
+        until = _d(app["applied_on"]) + timedelta(days=late)
+        why.append(f"{later} of the {len(answer_days)} answers you've received took longer than {days} days.")
+        return done("wait", [f"Nothing to do yet. Waiting until {_day(until)} costs you nothing.",
+                             "If it's still silent then, let it go."], until=until)
+
+    # 6. They've answered you before, so there's a real inbox to nudge.
+    if answered:
+        why.append(f"{company} has answered you before, about {answered[0]['role']}.")
+        return done("follow_up", [
+            "Send one short note to a recruiter there (LinkedIn works) saying you're still interested.",
+            after_note,
+        ], note=_note(app, me))
+
+    return let_go(f"You haven't talked to anyone at {company}, so there's no one to follow up with.")
+
+
 def ghost_report(apps: Sequence[Dict[str, Any]], today: date, ghost_days: int = DEFAULT_GHOST_DAYS,
-                 stall_days: int = DEFAULT_STALL_DAYS) -> Dict[str, Any]:
+                 stall_days: int = DEFAULT_STALL_DAYS, me: str = "") -> Dict[str, Any]:
+    answer_days = [d for d in (response_days(a) for a in apps) if d is not None]
+    order = list(ACTIONS)
     ghosted, stalled, quiet = [], [], []
     for app in apps:
         state = ghost_state(app, today, ghost_days, stall_days)
         if not state:
             continue
         row = {**summary_row(app), **state}
+        if state["kind"] != "quiet":
+            row["advice"] = ghost_advice(app, state, apps, today, answer_days, me)
         {"ghosted": ghosted, "stalled": stalled, "quiet": quiet}[state["kind"]].append(row)
-    for group in (ghosted, stalled, quiet):
-        group.sort(key=lambda r: -r["days_silent"])
+    for group in (ghosted, stalled):
+        group.sort(key=lambda r: (order.index(r["advice"]["action"]), -r["days_silent"]))
+    quiet.sort(key=lambda r: -r["days_silent"])
+    todo = {action: sum(r["advice"]["action"] == action for r in ghosted + stalled) for action in ACTIONS}
 
     # Ghost rate: of applications old enough to judge, the share that never
     # got any answer (still silent, or already marked ghosted).
@@ -173,6 +340,7 @@ def ghost_report(apps: Sequence[Dict[str, Any]], today: date, ghost_days: int = 
         "ghost_rate_pct": round(100 * len(silent) / len(old_enough)) if old_enough else None,
         "confirmed": confirmed,
         "timing": response_timing(apps, ghost_days),
+        "todo": todo,
     }
 
 

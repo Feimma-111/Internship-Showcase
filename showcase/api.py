@@ -216,6 +216,18 @@ def snooze(app_id: int, days: int = Query(14, ge=1, le=90), store: Store = Depen
     return enrich(store.get_application(app_id), settings_of(store), today())
 
 
+@app.post("/api/applications/{app_id}/followed-up")
+def followed_up(app_id: int, store: Store = Depends(get_store)) -> Dict[str, Any]:
+    """You nudged them today: hide it while they get a fair chance to answer."""
+    _app_or_404(store, app_id)
+    day = today()
+    store.update_application(app_id, {
+        "followed_up_on": day.isoformat(),
+        "snoozed_until": (day + timedelta(days=insights.FOLLOW_UP_WAIT)).isoformat(),
+    })
+    return enrich(store.get_application(app_id), settings_of(store), day)
+
+
 @app.delete("/api/applications/{app_id}/events/{event_id}")
 def delete_event(app_id: int, event_id: int, store: Store = Depends(get_store)) -> Dict[str, Any]:
     _app_or_404(store, app_id)
@@ -307,7 +319,8 @@ def write_brag(store: Store = Depends(get_store)) -> Dict[str, Any]:
 @app.get("/api/ghosts")
 def ghosts(store: Store = Depends(get_store)) -> Dict[str, Any]:
     s = settings_of(store)
-    return insights.ghost_report(store.list_applications(), today(), s["ghost_days"], s["stall_days"])
+    me = str(store.get_profile().get("name") or "").strip()
+    return insights.ghost_report(store.list_applications(), today(), s["ghost_days"], s["stall_days"], me=me)
 
 
 class BulkGhostIn(BaseModel):

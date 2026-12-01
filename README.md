@@ -55,12 +55,30 @@ write-up with next steps.
 Applications with no reply for 30 days, or silent for 21 days after an
 assessment or interview. Also shows the share of your applications that
 never got any answer, and how long companies actually take to answer *you*,
-with a suggested cutoff based on that. Mark them ghosted in bulk, or "still
-hopeful" to wait two more weeks.
+with a suggested cutoff based on that.
+
+Each ghosted company gets its own card that says what to do, why, and the
+next steps:
+
+- **Follow up once** when someone there already knows you: you're stalled
+  after an assessment, screen or interview, you're in another process with
+  them (ask that recruiter), or they've answered you before. It comes with a
+  ready message to copy. Press **I followed up** and it's hidden for 10 days;
+  no answer by then means let it go.
+- **Give it a little longer** when your own reply times say answers still
+  arrive this late, or you followed up less than 10 days ago.
+- **Let it go** after two months of silence, after an unanswered follow-up,
+  or when you've never talked to anyone there.
+- **Let it go, reapply next season** when you got to a recruiter screen or
+  further with them, so they've seen you as a real candidate.
+
+The advice comes from fixed rules over your own data (no AI), so it's the
+same each time you look. Mark the ones to let go as ghosted in one click, or
+"still hopeful" to wait two more weeks.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ghosted-dark.png">
-  <img alt="The Ghosted page: how many applications look ghosted, the share never answered, the typical reply time, a note on how long replies usually take, and the list of ghosted applications with days of silence" src="docs/screenshots/ghosted-light.png">
+  <img alt="The Ghosted page: how many applications look ghosted, the share never answered, the typical reply time, a count of what to do (follow up, reapply next season, let go), and a card for each ghosted company with its advice, the reasons, next steps and buttons" src="docs/screenshots/ghosted-light.png">
 </picture>
 
 ### Applications, Resume, Settings
@@ -131,7 +149,7 @@ with the AI off, using built-in rules that are less thorough.
 .venv/bin/python -m unittest discover -s tests -t .
 ```
 
-83 tests, using a made-up student's resume, posting and Simplify-style CSV
+100 tests, using a made-up student's resume, posting and Simplify-style CSV
 (`tests/support.py`):
 
 - `test_core.py`: statuses and dates, skill matching, resume reading, the
@@ -145,6 +163,10 @@ with the AI off, using built-in rules that are less thorough.
   (`tests/fake_ollama.py`): request shape, retry for older models, PC → Mac
   fallback, the status cache, and that invented skills, highlights and numbers
   are dropped.
+- `test_advice.py`: what the Ghosted page tells you to do about each
+  application (follow up, wait, let go, reapply), the follow-up message,
+  matching the same company under different names, "I followed up", and
+  upgrading a database made before follow-ups were tracked.
 - `test_api.py`: the web API end to end with the AI off.
 
 ## Code
@@ -158,7 +180,7 @@ showcase/
   resume.py               PDF/DOCX/TXT text, rule-based reading, AI merge
   skills.py               ~150 skills with aliases and implied skills
   odds.py                 requirements, hard gates, score, verdict, facts for the AI
-  insights.py             showcase numbers, funnel, ghosts, reply timing
+  insights.py             showcase numbers, funnel, ghosts, reply timing, what to do per ghost
   importer.py             Simplify/CSV import
   ai.py                   Ollama client, PC → Mac fallback, prompts, number check
 frontend/src/

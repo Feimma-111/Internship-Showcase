@@ -33,6 +33,7 @@ CREATE TABLE IF NOT EXISTS applications (
     notes          TEXT NOT NULL DEFAULT '',
     source         TEXT NOT NULL DEFAULT 'manual',   -- manual | import
     snoozed_until  TEXT,                      -- "still hopeful": no ghost flag before this day
+    followed_up_on TEXT,                      -- when you last nudged them about it
     created_at     TEXT NOT NULL,
     updated_at     TEXT NOT NULL
 );
@@ -70,7 +71,11 @@ CREATE TABLE IF NOT EXISTS analyses (
 );
 """
 
-APP_FIELDS = ("company", "role", "location", "url", "status", "applied_on", "notes", "source", "snoozed_until")
+APP_FIELDS = ("company", "role", "location", "url", "status", "applied_on", "notes", "source", "snoozed_until",
+              "followed_up_on")
+
+# Columns added after the first release, for databases made before them.
+MIGRATIONS = [("applications", "followed_up_on", "TEXT")]
 
 
 def now() -> str:
@@ -85,6 +90,11 @@ class Store:
         self.db.row_factory = sqlite3.Row
         self.db.execute("PRAGMA foreign_keys = ON")
         self.db.executescript(SCHEMA)
+        for table, column, kind in MIGRATIONS:
+            have = {r["name"] for r in self.db.execute(f"PRAGMA table_info({table})")}
+            if column not in have:
+                with self.db:
+                    self.db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
 
     def close(self) -> None:
         self.db.close()

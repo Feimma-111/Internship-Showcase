@@ -316,6 +316,48 @@ label.lbl { display: flex; flex-direction: column; gap: 5px; font-size: 13px; fo
 .quote { border-left: 3px solid var(--accent); padding: 4px 0 4px 12px; color: var(--text-2); font-size: 14px; }
 ul.points { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: 14px; color: var(--text-2); }
 
+/* ==================================================================== ghost advice
+   One card per ghosted application, with an advice tag (icon + words, never color
+   alone), why, and the next steps. */
+.stack.tight { gap: 10px; }
+.todo-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.todo-title { font-size: 13px; font-weight: 650; color: var(--muted); margin-right: 2px; }
+.advice-tag {
+  display: inline-flex; align-items: center; gap: 7px; align-self: flex-start;
+  font-size: 13px; font-weight: 650; padding: 4px 10px 4px 5px; border-radius: 999px;
+  background: var(--fill); color: var(--text-2);
+}
+.advice-tag .glyph {
+  width: 20px; height: 20px; border-radius: 999px; display: grid; place-items: center; font-size: 12px;
+  background: var(--surface); color: var(--text-2);
+}
+.advice-tag.v-follow_up { background: var(--accent-tint); color: var(--accent); }
+.advice-tag.v-follow_up .glyph { background: var(--accent); color: var(--accent-ink); }
+.advice-tag.v-wait { background: var(--warn-tint); color: var(--warn-ink); }
+.advice-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 360px), 1fr)); gap: 12px; }
+.advice-card {
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+  padding: 16px 18px; box-shadow: var(--shadow); min-width: 0;
+  display: flex; flex-direction: column; gap: 10px;
+}
+.advice-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.advice-head .who {
+  all: unset; cursor: pointer; display: flex; flex-direction: column; gap: 2px; min-width: 0; border-radius: 6px;
+}
+.advice-head .who:focus-visible { box-shadow: 0 0 0 3px var(--focus-ring); }
+.advice-head .who:hover .co { text-decoration: underline; }
+.advice-head .co { font-weight: 700; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.advice-head .role { font-size: 13px; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.advice-head .facts { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; flex-shrink: 0; color: var(--text-2); }
+.advice-card .why { font-size: 14px; color: var(--text-2); }
+.advice-card .steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
+.advice-card .note summary { cursor: pointer; font-size: 13px; color: var(--muted); }
+.advice-card .note pre {
+  margin: 8px 0 0; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--surface-2);
+  font-family: inherit; font-size: 13px; line-height: 1.5; white-space: pre-wrap; color: var(--text-2);
+}
+.advice-actions { margin-top: auto; padding-top: 4px; gap: 6px; }
+
 /* ==================================================================== tables */
 .table-wrap { overflow-x: auto; }
 table.list { width: 100%; border-collapse: collapse; font-size: 14px; }

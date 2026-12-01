@@ -21,14 +21,19 @@ export interface Ghost {
 }
 export interface Application {
   id: number; company: string; role: string; location: string; url: string; status: Status; status_label: string;
-  applied_on: string | null; notes: string; source: string; snoozed_until: string | null; events: AppEvent[];
-  furthest: Status; furthest_label: string; last_activity: string | null; ghost: Ghost | null; family: string;
+  applied_on: string | null; notes: string; source: string; snoozed_until: string | null; followed_up_on: string | null;
+  events: AppEvent[]; furthest: Status; furthest_label: string; last_activity: string | null; ghost: Ghost | null; family: string;
 }
 export interface Row {
   id: number; company: string; role: string; status: Status; applied_on: string | null; furthest: Status;
   furthest_label: string; reached_on: string | null; family: string;
 }
-export type GhostRow = Row & Ghost;
+export type AdviceAction = "follow_up" | "wait" | "reapply" | "let_go";
+/** What to do about one ghosted or stalled application (rules in insights.ghost_advice). */
+export interface Advice {
+  action: AdviceAction; label: string; why: string[]; steps: string[]; wait_until: string | null; note: string | null;
+}
+export type GhostRow = Row & Ghost & { advice?: Advice };
 export interface Timing { samples: number; median_days?: number; within_threshold_pct?: number; p90_days?: number }
 export interface Brag { headline: string; summary: string; wins: string[]; model: string; written_on: string; stale: boolean }
 export interface Overview {
@@ -45,6 +50,7 @@ export interface Overview {
 export interface GhostReport {
   ghosted: GhostRow[]; stalled: GhostRow[]; quiet: GhostRow[]; ghost_days: number; stall_days: number;
   judged: number; never_answered: number; ghost_rate_pct: number | null; confirmed: number; timing: Timing;
+  todo: Record<AdviceAction, number>;
 }
 export interface Profile {
   name?: string | null; school?: string | null; degree?: string | null; major?: string | null;
@@ -152,6 +158,7 @@ export const api = {
   setStatus: (id: number, status: Status, on_date?: string, note = "") =>
     post<Application>(`/api/applications/${id}/status`, { status, on_date: on_date || null, note }),
   snooze: (id: number, days = 14) => post<Application>(`/api/applications/${id}/snooze?days=${days}`),
+  followedUp: (id: number) => post<Application>(`/api/applications/${id}/followed-up`),
   deleteEvent: (id: number, eventId: number) => request<Application>("DELETE", `/api/applications/${id}/events/${eventId}`),
   deleteApplication: (id: number) => request<{ ok: boolean }>("DELETE", `/api/applications/${id}`),
 

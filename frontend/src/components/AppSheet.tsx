@@ -30,6 +30,9 @@ export function AppSheet({ id, onClose, onChange }: { id: number; onClose: () =>
           <span className="badge neutral">Reached {current.furthest_label.toLowerCase()}</span>
         )}
         {current.ghost && <GhostBadge app={current} />}
+        {current.followed_up_on && current.followed_up_on >= (current.last_activity ?? "") && (
+          <span className="badge neutral">Followed up {shortDate(current.followed_up_on)}</span>
+        )}
       </div>
       <StatusForm app={current} onSaved={changed} />
       <div className="divider" />

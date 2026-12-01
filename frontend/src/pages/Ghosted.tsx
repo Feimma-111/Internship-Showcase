@@ -1,10 +1,14 @@
 import { useState } from "react";
 import type { PageProps } from "../App";
-import { api, type GhostReport, type GhostRow } from "../api";
+import { api, type AdviceAction, type GhostReport, type GhostRow } from "../api";
 import { AppSheet } from "../components/AppSheet";
 import { ErrorText, Kpi, Spinner, StatusChip, toast } from "../components/ui";
-import { plural, shortDate } from "../format";
+import { daysSince, plural, shortDate } from "../format";
 import { useAsync } from "../hooks";
+
+/** Each verdict's icon, so the advice never rests on color alone. */
+const ICONS: Record<AdviceAction, string> = { follow_up: "✉", wait: "◷", reapply: "↻", let_go: "→" };
+const LETTING_GO: AdviceAction[] = ["reapply", "let_go"];
 
 export function Ghosted({ version, changed }: PageProps) {
   const report = useAsync(api.ghosts, [version]);
@@ -36,8 +40,9 @@ export function Ghosted({ version, changed }: PageProps) {
       </div>
 
       <TimingNote report={r} onSaved={changed} />
+      {flagged > 0 && <TodoSummary report={r} />}
 
-      <GhostSection
+      <AdviceSection
         title="Ghosted"
         hint={`Still at “Applied” with no reply for ${r.ghost_days}+ days`}
         rows={r.ghosted}
@@ -45,7 +50,7 @@ export function Ghosted({ version, changed }: PageProps) {
         onChanged={changed}
         empty="No one has left you hanging past the cutoff. 🎉"
       />
-      <GhostSection
+      <AdviceSection
         title="Stalled mid-process"
         hint={`Silent for ${r.stall_days}+ days after an assessment, screen or interview`}
         rows={r.stalled}
@@ -53,15 +58,7 @@ export function Ghosted({ version, changed }: PageProps) {
         onChanged={changed}
         empty="Nothing stalled after an assessment or interview."
       />
-      <GhostSection
-        title="Going quiet"
-        hint="Halfway to the cutoff. Often a good time for a polite follow-up email"
-        rows={r.quiet}
-        onOpen={setOpen}
-        onChanged={changed}
-        empty="Nothing going quiet."
-        quiet
-      />
+      <QuietSection rows={r.quiet} onOpen={setOpen} onChanged={changed} />
 
       {open !== null && <AppSheet id={open} onClose={() => setOpen(null)} onChange={changed} />}
     </div>
@@ -100,63 +97,190 @@ function TimingNote({ report, onSaved }: { report: GhostReport; onSaved: () => v
   );
 }
 
-function GhostSection({ title, hint, rows, onOpen, onChanged, empty, quiet }: {
-  title: string; hint: string; rows: GhostRow[]; onOpen: (id: number) => void; onChanged: () => void; empty: string;
-  quiet?: boolean;
-}) {
-  const [picked, setPicked] = useState<Set<number>>(new Set());
-  const allPicked = rows.length > 0 && rows.every((r) => picked.has(r.id));
+/** One line with how many of each verdict there are. */
+function TodoSummary({ report }: { report: GhostReport }) {
+  const t = report.todo;
+  const parts: [AdviceAction, string][] = [
+    ["follow_up", `Follow up with ${t.follow_up}`],
+    ["wait", `Wait on ${t.wait}`],
+    ["reapply", `Let go of ${t.reapply}, reapply next season`],
+    ["let_go", `Let go of ${t.let_go}`],
+  ];
+  return (
+    <div className="todo-strip" aria-label="What to do">
+      <span className="todo-title">What to do</span>
+      {parts.filter(([action]) => t[action] > 0).map(([action, text]) => (
+        <span key={action} className={`advice-tag v-${action}`}>
+          <span className="glyph" aria-hidden>{ICONS[action]}</span>{text}
+        </span>
+      ))}
+    </div>
+  );
+}
 
-  const toggle = (id: number) => {
-    const next = new Set(picked);
-    if (next.has(id)) next.delete(id);
-    else next.add(id);
-    setPicked(next);
-  };
+function AdviceSection({ title, hint, rows, onOpen, onChanged, empty }: {
+  title: string; hint: string; rows: GhostRow[]; onOpen: (id: number) => void; onChanged: () => void; empty: string;
+}) {
+  const letGo = rows.filter((r) => r.advice && LETTING_GO.includes(r.advice.action));
   const markGhosted = async (ids: number[]) => {
     const { marked } = await api.confirmGhosts(ids);
     toast(`${plural(marked, "application")} marked ghosted`);
-    setPicked(new Set());
     onChanged();
   };
 
   return (
-    <section className="card flush">
-      <div className="spread" style={{ padding: "16px 20px 6px" }}>
+    <section className="stack tight">
+      <div className="spread">
         <div>
           <h2>{title} <span className="muted">· {rows.length}</span></h2>
           <p className="hint" style={{ marginTop: 2 }}>{hint}</p>
         </div>
-        {!quiet && rows.length > 0 && (
-          <button className="btn small" disabled={!picked.size} onClick={() => markGhosted([...picked])}>
-            Mark {picked.size || ""} as ghosted
+        {letGo.length > 1 && (
+          <button className="btn small" onClick={() => markGhosted(letGo.map((r) => r.id))}>
+            Mark the {letGo.length} to let go as ghosted
           </button>
         )}
       </div>
       {!rows.length ? (
-        <p className="muted" style={{ padding: "6px 20px 18px" }}>{empty}</p>
+        <div className="card"><p className="muted">{empty}</p></div>
+      ) : (
+        <div className="advice-grid">
+          {rows.map((r) => <AdviceCard key={r.id} row={r} onOpen={onOpen} onChanged={onChanged} onGhosted={markGhosted} />)}
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** One ghosted or stalled application and what to do about it. */
+function AdviceCard({ row: r, onOpen, onChanged, onGhosted }: {
+  row: GhostRow; onOpen: (id: number) => void; onChanged: () => void; onGhosted: (ids: number[]) => void;
+}) {
+  const a = r.advice;
+  if (!a) return null;
+  const waitDays = a.wait_until ? Math.max(1, -(daysSince(a.wait_until) ?? 0)) : 0;
+
+  const copy = async () => {
+    if (!a.note) return;
+    const ok = await copyText(a.note);
+    toast(ok ? "Message copied. Fill in the [name] before sending." : "Couldn't copy. Open “See the message” and copy it from there.");
+  };
+  const snooze = async (days: number, message: string) => {
+    await api.snooze(r.id, days);
+    toast(message);
+    onChanged();
+  };
+  const followedUp = async () => {
+    await api.followedUp(r.id);
+    toast(`${r.company}: follow-up noted. It's hidden for 10 days while they answer.`);
+    onChanged();
+  };
+
+  const reply = <button className="btn ghost small" onClick={() => onOpen(r.id)}>Got a reply</button>;
+  const ghost = (primary: boolean) => (
+    <button className={`btn small${primary ? " primary" : " ghost"}`} onClick={() => onGhosted([r.id])}>Mark ghosted</button>
+  );
+
+  return (
+    <article className="advice-card">
+      <header className="advice-head">
+        <button className="who" onClick={() => onOpen(r.id)} title="Open this application">
+          <span className="co">{r.company}</span>
+          <span className="role">{r.role}</span>
+        </button>
+        <div className="facts">
+          <StatusChip status={r.status} />
+          <span className="small"><strong>{r.days_silent}</strong> days silent</span>
+        </div>
+      </header>
+
+      <div className={`advice-tag v-${a.action}`}>
+        <span className="glyph" aria-hidden>{ICONS[a.action]}</span>{a.label}
+      </div>
+      <p className="why">{a.why.join(" ")}</p>
+      <ol className="steps">{a.steps.map((step) => <li key={step}>{step}</li>)}</ol>
+      {a.note && (
+        <details className="note">
+          <summary>See the message</summary>
+          <pre>{a.note}</pre>
+        </details>
+      )}
+
+      <div className="row advice-actions">
+        {a.action === "follow_up" && (
+          <>
+            <button className="btn small primary" onClick={copy}>Copy message</button>
+            <button className="btn small" onClick={followedUp}>I followed up</button>
+            {reply}
+            {ghost(false)}
+          </>
+        )}
+        {a.action === "wait" && (
+          <>
+            <button className="btn small primary" onClick={() => snooze(waitDays, `${r.company}: hidden until ${shortDate(a.wait_until)}`)}>
+              Wait until {shortDate(a.wait_until)}
+            </button>
+            {reply}
+            {ghost(false)}
+          </>
+        )}
+        {LETTING_GO.includes(a.action) && (
+          <>
+            {ghost(true)}
+            {reply}
+            <button className="btn ghost small" title="Hide for 2 weeks"
+              onClick={() => snooze(14, `${r.company}: waiting 2 more weeks`)}>Still hopeful</button>
+          </>
+        )}
+      </div>
+    </article>
+  );
+}
+
+/** Copy to the clipboard, falling back to the older select-and-copy way
+ * where the clipboard API is blocked. */
+async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    const box = document.createElement("textarea");
+    box.value = text;
+    box.setAttribute("readonly", "");
+    box.style.position = "fixed";
+    box.style.opacity = "0";
+    document.body.appendChild(box);
+    box.select();
+    try {
+      return document.execCommand("copy");
+    } catch {
+      return false;
+    } finally {
+      box.remove();
+    }
+  }
+}
+
+function QuietSection({ rows, onOpen, onChanged }: { rows: GhostRow[]; onOpen: (id: number) => void; onChanged: () => void }) {
+  return (
+    <section className="card flush">
+      <div style={{ padding: "16px 20px 6px" }}>
+        <h2>Going quiet <span className="muted">· {rows.length}</span></h2>
+        <p className="hint" style={{ marginTop: 2 }}>Halfway to the cutoff. Often a good time for a polite follow-up email</p>
+      </div>
+      {!rows.length ? (
+        <p className="muted" style={{ padding: "6px 20px 18px" }}>Nothing going quiet.</p>
       ) : (
         <div className="table-wrap">
           <table className="list">
             <thead>
               <tr>
-                {!quiet && (
-                  <th style={{ width: 36 }}>
-                    <input type="checkbox" aria-label="Select all" checked={allPicked}
-                      onChange={() => setPicked(allPicked ? new Set() : new Set(rows.map((r) => r.id)))} />
-                  </th>
-                )}
                 <th>Company</th><th>Role</th><th>Stage</th><th className="num">Last news</th><th className="num">Silent</th><th />
               </tr>
             </thead>
             <tbody>
               {rows.map((r) => (
                 <tr key={r.id} onClick={() => onOpen(r.id)}>
-                  {!quiet && (
-                    <td onClick={(e) => e.stopPropagation()}>
-                      <input type="checkbox" aria-label={`Select ${r.company}`} checked={picked.has(r.id)} onChange={() => toggle(r.id)} />
-                    </td>
-                  )}
                   <td className="co">{r.company}</td>
                   <td className="role" title={r.role}>{r.role}</td>
                   <td><StatusChip status={r.status} /></td>
@@ -170,7 +294,6 @@ function GhostSection({ title, hint, rows, onOpen, onChanged, empty, quiet }: {
                         toast(`${r.company}: waiting 2 more weeks`);
                         onChanged();
                       }}>Still hopeful</button>
-                      {!quiet && <button className="btn ghost small" onClick={() => markGhosted([r.id])}>Ghosted</button>}
                     </div>
                   </td>
                 </tr>
@@ -182,4 +305,3 @@ function GhostSection({ title, hint, rows, onOpen, onChanged, empty, quiet }: {
     </section>
   );
 }
-
