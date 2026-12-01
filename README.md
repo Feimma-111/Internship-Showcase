@@ -16,27 +16,60 @@ isn't in the facts is dropped.
 Same stack as Finance Tracker: Python/FastAPI over SQLite, a React +
 TypeScript frontend, pinned dependencies, and tests.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/showcase-dark.png">
+  <img alt="The Showcase page: headline numbers (applications sent, heard back, moved forward, interviews, offers) and a wall of wins grouped by the furthest stage each application reached" src="docs/screenshots/showcase-light.png">
+</picture>
+
+<sub>Screenshots use made-up demo data: a fictional student and fictional companies.</sub>
+
 ## Pages
 
-- **Showcase.** Your headline numbers, a wall of wins (the furthest each
-  application got, so an interview that ended in a rejection still counts),
-  the funnel, week-by-week outcomes, which kinds of roles answer you, and an
-  AI-written brag sheet you can copy into LinkedIn. **Print / save as PDF**
-  gives a clean one-pager.
+### Showcase
+
+Your headline numbers, a wall of wins (the furthest each application got, so
+an interview that ended in a rejection still counts), the funnel,
+week-by-week outcomes, which kinds of roles answer you, and an AI-written
+brag sheet you can copy into LinkedIn. **Print / save as PDF** gives a clean
+one-pager.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/showcase-charts-dark.png">
+  <img alt="Week-by-week chart of applications by outcome, the funnel from applied to offer, the AI-written brag sheet, and the share of each kind of role that moved forward" src="docs/screenshots/showcase-charts-light.png">
+</picture>
+
+### Odds check
+
+Paste a posting and get a verdict (see [How the verdict works](#how-the-verdict-works)),
+the hard requirements, a score breakdown, which skills you show and which
+you're missing, your own track record with similar roles, and an honest
+write-up with next steps.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/odds-dark.png">
+  <img alt="An odds check: a Competitive verdict with a fit score of 75 out of 100, three hard requirements met, the honest read with points for and against, the score breakdown, and the required and preferred skills marked as shown or missing" src="docs/screenshots/odds-light.png">
+</picture>
+
+### Ghosted
+
+Applications with no reply for 30 days, or silent for 21 days after an
+assessment or interview. Also shows the share of your applications that
+never got any answer, and how long companies actually take to answer *you*,
+with a suggested cutoff based on that. Mark them ghosted in bulk, or "still
+hopeful" to wait two more weeks.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ghosted-dark.png">
+  <img alt="The Ghosted page: how many applications look ghosted, the share never answered, the typical reply time, a note on how long replies usually take, and the list of ghosted applications with days of silence" src="docs/screenshots/ghosted-light.png">
+</picture>
+
+### Applications, Resume, Settings
+
 - **Applications.** Import Simplify's *Export CSV* (columns are guessed and
   you can correct them), add applications by hand, update statuses, and see
   each application's history. Re-importing a newer export only moves statuses
   forward or closes them. It never duplicates and never undoes progress you
   recorded here.
-- **Ghosted.** Applications with no reply for 30 days, or silent for 21 days
-  after an assessment or interview. Also shows the share of your applications
-  that never got any answer, and how long companies actually take to answer
-  *you*, with a suggested cutoff based on that. Mark them ghosted in bulk, or
-  "still hopeful" to wait two more weeks.
-- **Odds check.** Paste a posting and get a verdict (see below), the hard
-  requirements, a score breakdown, which skills you show and which you're
-  missing, your own track record with similar roles, and an honest write-up
-  with next steps.
 - **Resume.** Upload a PDF, Word or text resume. Check what was read, fix
   anything wrong, and answer what a resume can't say (visa sponsorship).
 - **Settings.** AI address and model, ghost cutoffs, light/dark.
@@ -132,4 +165,5 @@ frontend/src/
   pages/                  Showcase, Applications, Ghosted, Odds, Resume, Settings
   components/             application panel, CSV import, shared UI
 tests/
+docs/screenshots/         README images (light and dark), from made-up demo data
 ```
