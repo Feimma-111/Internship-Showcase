@@ -1,159 +1,44 @@
 # Internship Showcase
 
-Shows off your internship-search wins, gives each posting an honest read on
-whether you have a real shot, flags the applications that have ghosted you
-(and says what to do about each), and lets you chat with an AI that knows
-your search. It reads your resume, imports Simplify's CSV export, and uses
-your own local AI (Ollama on your PC, or this Mac when the PC is off).
-Nothing goes to a cloud service.
+A local web app for running an internship search. It keeps track of your
+applications and:
 
-**How it avoids made-up answers.** Every number (scores, rates, day counts)
-is computed in Python. The AI only reads text (your resume, a job posting)
-and writes descriptions of facts it's handed. Whatever it claims is checked
-before it's used: a skill only counts if your resume mentions it, a GPA
-cutoff only if the posting states it, and any sentence quoting a number that
-isn't in the facts is dropped. In the chat, where answers are free-form,
-numbers that aren't in your data are pointed out under the answer instead.
+- **shows off what's gone well:** the interviews, final rounds and offers you
+  earned, even ones that ended in a rejection;
+- **gives each posting an honest read** on whether you have a real shot, and
+  explains why;
+- **spots applications that have gone silent** and tells you what to do about
+  each one: follow up, wait, or let it go;
+- **lets you chat with an AI that knows your search,** to plan your next
+  steps or draft a message.
 
-Same stack as Finance Tracker: Python/FastAPI over SQLite, a React +
-TypeScript frontend, pinned dependencies, and tests.
+Everything runs on your own computer. The AI is optional: it's an
+[Ollama](https://ollama.com) model running on your computer or another
+machine you own, so nothing is sent to a cloud service. Without it, the app
+still works, using built-in rules.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/showcase-dark.png">
   <img alt="The Showcase page: headline numbers (applications sent, heard back, moved forward, interviews, offers) and a wall of wins grouped by the furthest stage each application reached" src="docs/screenshots/showcase-light.png">
 </picture>
 
-<sub>Screenshots use made-up demo data: a fictional student and fictional companies.</sub>
+<sub>All screenshots use made-up demo data: a fictional student and fictional companies.</sub>
 
-## Pages
+**Contents:** [Getting started](#getting-started) ·
+[Using the app](#using-the-app) · [How it works](#how-it-works) ·
+[Project layout](#project-layout) · [Tests](#tests)
 
-### Showcase
+## Getting started
 
-Your headline numbers, a wall of wins (the furthest each application got, so
-an interview that ended in a rejection still counts), the funnel,
-week-by-week outcomes, which kinds of roles answer you, and an AI-written
-brag sheet you can copy into LinkedIn. **Print / save as PDF** gives a clean
-one-pager.
+### What you need
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/showcase-charts-dark.png">
-  <img alt="Week-by-week chart of applications by outcome, the funnel from applied to offer, the AI-written brag sheet, and the share of each kind of role that moved forward" src="docs/screenshots/showcase-charts-light.png">
-</picture>
+- **Python 3.15** (what it's tested on) for the server.
+- **Node.js** to build the website once.
+- **Ollama** (optional) for the AI features. See [Adding the AI](#adding-the-ai).
 
-### Odds check
+### Install
 
-Paste a posting and get a verdict (see [How the verdict works](#how-the-verdict-works)),
-the hard requirements, a score breakdown, which skills you show and which
-you're missing, your own track record with similar roles, and an honest
-write-up with next steps.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/odds-dark.png">
-  <img alt="An odds check: a Competitive verdict with a fit score of 75 out of 100, three hard requirements met, the honest read with points for and against, the score breakdown, and the required and preferred skills marked as shown or missing" src="docs/screenshots/odds-light.png">
-</picture>
-
-### Ghosted
-
-Applications with no reply for 30 days, or silent for 21 days after an
-assessment or interview. Also shows the share of your applications that
-never got any answer, and how long companies actually take to answer *you*,
-with a suggested cutoff based on that.
-
-Each ghosted company gets its own card that says what to do, why, and the
-next steps:
-
-- **Follow up once** when someone there already knows you: you're stalled
-  after an assessment, screen or interview, you're in another process with
-  them (ask that recruiter), you know someone there (a coffee chat, a
-  recruiter, a referral), or they've answered you before. It comes with a
-  ready message to copy, written to that person when there is one. Press
-  **I followed up** and it's hidden for 10 days; no answer by then means let
-  it go.
-- **Give it a little longer** when your own reply times say answers still
-  arrive this late, or you followed up less than 10 days ago.
-- **Let it go** after two months of silence, after an unanswered follow-up,
-  or when you haven't recorded talking to anyone there. If you have, press
-  **I know someone there** and add them.
-- **Let it go, reapply next season** when you got to a recruiter screen or
-  further with them, or you know someone there who could refer you.
-
-The advice comes from fixed rules over your own data (no AI), so it's the
-same each time you look. Mark the ones to let go as ghosted in one click, or
-"still hopeful" to wait two more weeks.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ghosted-dark.png">
-  <img alt="The Ghosted page: how many applications look ghosted, the share never answered, the typical reply time, a count of what to do (follow up, reapply next season, let go), and a card for each ghosted company with its advice, the reasons, next steps and buttons" src="docs/screenshots/ghosted-light.png">
-</picture>
-
-### Ask AI
-
-A chat with your local AI. Each question goes with a summary of what the app
-knows: your resume details, your numbers, every open application, the
-Ghosted advice, and the people you know at each company. Ask which
-applications to follow up on, where you're getting traction, or for help
-writing a message. Answers stream in as they're written. Chats are saved,
-and a question and its answer are saved together only once the answer is
-complete. A small model can still mix up details (a role's exact title, say),
-so check names before you send anything.
-
-### Applications, Resume, Settings
-
-- **Applications.** Import Simplify's *Export CSV* (columns are guessed and
-  you can correct them), add applications by hand, update statuses, and see
-  each application's history and the people you know at that company
-  (coffee chats, recruiters, referrals). Re-importing a newer export only moves statuses
-  forward or closes them. It never duplicates and never undoes progress you
-  recorded here.
-- **Resume.** Upload a PDF, Word or text resume. Check what was read, fix
-  anything wrong, and answer what a resume can't say (visa sponsorship).
-- **Settings.** AI address and model, ghost cutoffs, light/dark.
-
-## How the verdict works
-
-1. **Hard requirements:** graduation window, GPA cutoff, visa sponsorship,
-   degree level. Failing one usually means an automatic rejection, so it makes
-   the verdict **Long shot** whatever else is true.
-2. **Fit score** out of 100 with fixed weights: required skills 45,
-   preferred skills 10, experience 25, education 20. Experience counts
-   internships most (10 each, up to 2), then research/jobs/leadership
-   (5 each, up to 2), then projects (2.5 each, up to 4).
-3. **Band:** Strong shot 75+, Competitive 60+, Reach 45+, otherwise Long shot.
-   At a *very selective* company (big tech, quant firms, top banks, top AI labs)
-   the band drops one step. At a *selective* one it drops a step unless the
-   score is 85+. The company is guessed from its name; change it on any check.
-4. **Track record:** how often roles like this, and this company, have
-   answered you before. Shown beside the verdict; it doesn't change the score.
-
-It's a consistent, explainable read of fit, not a probability. Nobody outside
-the company knows the real odds.
-
-## Run it
-
-The easiest way is the Mac app, built the same way as Finance Tracker's. Build it
-once from the project folder:
-
-```bash
-deploy/make-mac-app.sh
-```
-
-That makes **Internship Showcase.app** (with the rising-line icon) next to this
-README. Open it like any app: it starts the server at http://127.0.0.1:8100
-(Finance Tracker keeps 8000) if it isn't running, opens the page in your
-browser, and stays in the Dock. Click the Dock icon to reopen the page, and quit
-it (⌘Q) to stop the server. The server's output goes to
-`~/Library/Logs/Internship Showcase.log`. The first time, macOS may ask whether
-it can use your Documents folder (the project is there): allow it. Drag the app
-to the Dock to keep it there. Rebuild it if you move the project folder. It's
-made with tools that come with macOS (`deploy/mac-app.applescript` is what it
-does, `deploy/mac-icon.svg` its icon). It isn't in git, because it has this
-folder's path inside.
-
-Or double-click **Internship Showcase.command** in Finder, or type `showcase` in
-Terminal. Either one starts the server in a Terminal window and opens your
-browser; close the window to stop it.
-
-One-time setup, from the project folder (Python 3.15, like Finance Tracker):
+From the project folder:
 
 ```bash
 python3 -m venv .venv
@@ -167,17 +52,445 @@ python3 -m venv .venv
 cd frontend && npm install && npm run build && cd ..
 ```
 
-Your data lives in `~/Library/Application Support/Internship Showcase/showcase.db`,
-outside the project, so deleting or re-cloning the project can't touch it.
-Set `SHOWCASE_DB` to use a different file (handy for a demo).
+Every Python package is pinned in `requirements.txt`, including the packages
+those packages depend on, so a fresh install gets exactly the tested versions.
+On Windows, use `.venv\Scripts\python` instead of `.venv/bin/python`.
 
-### The local AI
+### Run
 
-The app expects Ollama on your PC, reached over Tailscale, set up the same
-way as Finance Tracker's analyst. In **Settings → Local AI** enter
-`http://100.x.y.z:11434`. When the PC is off, the app uses Ollama on this Mac
-if it has one; you'll see "Mac · PC off" in the top bar. Everything also works
-with the AI off, using built-in rules that are less thorough.
+```bash
+.venv/bin/python main.py --open
+```
+
+The app is served at **http://127.0.0.1:8100**, only to your own computer.
+`--open` opens it in your browser, and `--port` picks a different port.
+
+On a Mac there are two shortcuts:
+
+- Double-click **Internship Showcase.command** in Finder. It runs the same
+  server in a Terminal window; close the window to stop it.
+- Or build a real Mac app with its own icon:
+
+  ```bash
+  deploy/make-mac-app.sh
+  ```
+
+  This makes **Internship Showcase.app** in the project folder. Opening it
+  starts the server and opens your browser, and the app stays in the Dock
+  while the server runs. Quitting it stops the server. The server's output
+  goes to `~/Library/Logs/Internship Showcase.log`. The app has the project
+  folder's path built in, so rebuild it if you move the folder. That's also
+  why it's kept out of git.
+
+### Where your data is kept
+
+All your data is in a single SQLite file in your user's app-data folder,
+outside the project, so deleting or re-cloning the project can't touch it:
+
+| System  | Location |
+|---------|----------|
+| macOS   | `~/Library/Application Support/Internship Showcase/showcase.db` |
+| Linux   | `~/.local/share/internship-showcase/showcase.db` |
+| Windows | `%APPDATA%\Internship Showcase\showcase.db` |
+
+Set `SHOWCASE_DB` to use another file, for example to try the app with demo
+data without touching your own.
+
+### Adding the AI
+
+1. Install [Ollama](https://ollama.com) and download a model:
+
+   ```bash
+   ollama pull qwen3:14b
+   ```
+
+   Any chat model works. Larger ones read resumes and postings more
+   accurately.
+2. In the app, open **Settings → Local AI**. The default address,
+   `http://127.0.0.1:11434`, is Ollama on the same computer. Click **Test
+   connection**.
+
+To run the model on a more powerful machine, such as a desktop with a GPU,
+use that machine's address instead:
+
+1. On the desktop, set `OLLAMA_HOST` to an address your laptop can reach, for
+   example its address on your home network or on [Tailscale](https://tailscale.com).
+2. Restart Ollama there.
+3. Enter `http://<that address>:11434` in Settings.
+
+Leave the fallback option in Settings turned on, and the app uses Ollama on
+your laptop, if it has it, whenever the desktop is asleep. The top bar always
+shows which model is answering and where.
+
+## Using the app
+
+A good order the first time:
+
+1. Upload your resume.
+2. Import or add your applications.
+3. Run an odds check on a posting you're considering.
+
+### Resume
+
+Upload a PDF, Word or plain-text resume. The app reads out:
+
+- your school, major, degree, graduation date and GPA;
+- your skills;
+- your internships, other roles and projects.
+
+You can check what it read and correct anything it got wrong. You can also
+answer questions a resume can't, such as whether you'll need visa
+sponsorship.
+
+### Applications
+
+- **Add applications.** Add them one at a time, or import a CSV. The importer
+  reads [Simplify](https://simplify.jobs)'s *Export CSV* or any spreadsheet
+  with a company and a role column. It guesses which column is which, and you
+  can correct its guesses before importing.
+- **Re-import safely.** Importing a newer export never creates duplicates and
+  never undoes progress you recorded in the app.
+- **Track each one.** Open an application to see:
+  - its status history (applied → online assessment → screen → interview →
+    final round → offer);
+  - your notes;
+  - the people you know at that company, such as a coffee chat, a recruiter
+    or a referral.
+
+### Showcase
+
+Shows:
+
+- your headline numbers;
+- a wall of wins, grouped by the furthest stage each application reached;
+- the funnel from applied to offer;
+- week-by-week outcomes;
+- which kinds of roles answer you most.
+
+The AI can also write a short brag sheet you can paste into LinkedIn or a
+cover letter. **Print / save as PDF** gives you a clean one-page version.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/showcase-charts-dark.png">
+  <img alt="Week-by-week chart of applications by outcome, the funnel from applied to offer, the AI-written brag sheet, and the share of each kind of role that moved forward" src="docs/screenshots/showcase-charts-light.png">
+</picture>
+
+### Odds check
+
+Paste a job posting. The app reads it and shows:
+
+- a verdict: Strong shot, Competitive, Reach or Long shot;
+- any hard requirements you might miss;
+- a breakdown of your fit score;
+- which required and preferred skills your resume shows, and which are missing;
+- how often similar roles have answered you before.
+
+Then you get an honest write-up of the verdict, with next steps, written by
+the AI when it's on. [How the verdict works](#how-the-verdict-works) explains
+the scoring.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/odds-dark.png">
+  <img alt="An odds check: a Competitive verdict with a fit score of 75 out of 100, three hard requirements met, the honest read with points for and against, the score breakdown, and the required and preferred skills marked as shown or missing" src="docs/screenshots/odds-light.png">
+</picture>
+
+### Ghosted
+
+Lists the applications that have gone silent. It also shows:
+
+- the share of your applications that never got any answer;
+- how long companies actually take to answer you.
+
+Each silent application gets a card with a verdict (**Follow up once**,
+**Give it a little longer**, **Let it go**, or **Let it go, reapply next
+season**), the reasons, and the next steps. When a follow-up makes sense, the
+card includes a message you can copy, written to the person you know there if
+there is one.
+
+On each card you can:
+
+- press **I followed up** to hide it while you wait for a reply;
+- mark it as ghosted;
+- snooze it as *still hopeful* for two more weeks;
+- add someone you know at the company, which can change the advice.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ghosted-dark.png">
+  <img alt="The Ghosted page: how many applications look ghosted, the share never answered, the typical reply time, a count of what to do (follow up, reapply next season, let go), and a card for each ghosted company with its advice, the reasons, next steps and buttons" src="docs/screenshots/ghosted-light.png">
+</picture>
+
+### Ask AI
+
+A chat with your model that already knows your search. Try questions like:
+
+- "Which applications should I follow up on this week?"
+- "Where am I getting the most traction?"
+- "Help me write a thank-you note after an interview."
+
+Answers appear as they're written, and chats are saved so you can come back
+to them. A small model can still get details wrong, such as a role's exact
+title, so check names before you send anything it drafts.
+
+### Settings
+
+- the AI's address and model;
+- how many days of silence count as ghosted (30 by default) or stalled (21
+  by default, for applications past the first stage);
+- light or dark mode.
+
+## How it works
+
+```mermaid
+flowchart LR
+  B["Browser<br/>React + TypeScript"] -- "JSON over /api" --> S["FastAPI server<br/>127.0.0.1:8100"]
+  S --> DB[("SQLite<br/>showcase.db")]
+  S -- "reads and writes text" --> O["Ollama<br/>configured address"]
+  S -. "if that one is off" .-> L["Ollama<br/>on this computer"]
+```
+
+- **Server:** a FastAPI app (`showcase/api.py`) handles the JSON API under
+  `/api` and also serves the built website, so there's one process and one
+  port.
+- **Logic:** the work happens in plain Python modules: `odds.py`,
+  `insights.py`, `resume.py`, `importer.py` and `chat.py`. They're pure
+  functions over dicts, so tests can call them directly with a fixed date.
+- **Storage:** one SQLite file, opened per request.
+- **AI:** the server is the only part that talks to the AI.
+
+### Python does the math; the AI only reads and writes
+
+A small local model will happily invent a GPA cutoff or a statistic. So the
+app never asks it to calculate anything. Every score, rate and day count is
+computed in Python, and the AI does three kinds of jobs, each with its own
+safeguard.
+
+1. **Reading text into fields** (a resume, a job posting). The model answers
+   in a fixed JSON shape, using Ollama's structured output (`format` plus a
+   JSON schema). A rule-based reader always runs too (`resume.read_rules`,
+   `odds.read_rules`), and the model's answer is merged in only where the
+   source text backs it up:
+   - a skill counts only if your resume actually mentions it;
+   - a GPA cutoff counts only if that number appears in the posting.
+
+   Skills are matched in `skills.py`: about 150 skills, the different ways
+   each gets written, and the skills each implies (a Django project shows
+   Python). The same resume and posting always give the same answer.
+2. **Writing from facts** (the verdict summary, the brag sheet). The model is
+   handed a block of facts computed in Python and asked to describe them.
+   `ai.checked` drops any point that quotes a number that isn't in those
+   facts. For the verdict summary, if nothing survives or the AI is off, a
+   template written from the same facts is used instead. The brag sheet
+   needs the AI. It's saved, and marked out of date once your numbers change.
+3. **Chatting** (Ask AI). `chat.facts` builds a plain-text summary for the
+   model:
+   - your profile and headline numbers;
+   - every open application;
+   - the Ghosted advice;
+   - the people you know;
+   - recent odds checks.
+
+   The model gets this summary with each question, along with as much of the
+   recent conversation as fits. A free-form answer can't be filtered point by
+   point, so `chat.unverified` lists any number in the answer that isn't in
+   the facts or in your question. The app shows those under the answer, as
+   numbers to double-check.
+
+Connecting to the model is handled in `ai.connect`. It tries the configured
+address first, then (if allowed) Ollama on this computer, and remembers the
+result for 20 seconds so a machine that's switched off costs one short wait,
+not one per request. Requests turn Ollama's "thinking" mode off, since
+reading and describing don't need it and it's several times slower. For
+older models that don't accept that setting, the request is retried without
+it.
+
+### How the verdict works
+
+`odds.py` gives the same verdict every time for the same resume and posting.
+
+1. **Hard requirements:** graduation window, GPA cutoff, visa sponsorship and
+   degree level. Missing one usually means an automatic rejection, so it
+   makes the verdict **Long shot** whatever else is true.
+2. **Fit score** out of 100, with fixed weights:
+
+   | Part | Points |
+   |------|--------|
+   | Required skills | 45 |
+   | Preferred skills | 10 |
+   | Experience | 25 |
+   | Education | 20 |
+
+   Experience counts internships most (10 points each, up to 2), then
+   research, jobs and leadership roles (5 each, up to 2), then projects (2.5
+   each, up to 4).
+3. **Band:** Strong shot at 75+, Competitive at 60+, Reach at 45+, otherwise
+   Long shot. The company's selectivity can lower the band:
+   - at a *very selective* company (big tech, quant firms, top banks, top AI
+     labs), the band drops one step;
+   - at a *selective* company, it drops one step unless the score is 85+.
+
+   Selectivity is guessed from the company's name, and you can change it on
+   any check.
+4. **Track record:** how often roles like this one, and this company, have
+   answered you before. It's shown beside the verdict but doesn't change the
+   score.
+
+It's a consistent, explainable read of fit, not a probability. Nobody outside
+the company knows the real odds.
+
+### How ghosting is detected, and the advice
+
+`insights.ghost_state` looks at each open application. It counts the days
+since anything last happened: since you applied, or since the last status
+change.
+
+| Where the application is | "Going quiet" at | Flagged at |
+|---|---|---|
+| Applied, no answer yet | half the limit (at least 7 days) | 30 days: **ghosted** |
+| Past the first stage (assessment, screen, interview) | half the limit (at least 7 days) | 21 days: **stalled** |
+
+Both limits can be changed in Settings. Applications you snoozed as "still
+hopeful" are skipped until the snooze ends.
+
+`insights.response_timing` uses your own history to show how long companies
+take to answer you. It finds the reply time that 90% of answers arrive
+within, once at least 5 of your applications have had an answer.
+
+`insights.ghost_advice` then picks what to do with fixed rules over your own
+data, with no AI, so the advice is the same each time you look. The first
+rule that fits wins:
+
+1. **You already followed up.** If that was less than 10 days ago, wait. If
+   it was longer ago, let it go.
+2. **Two months of silence:** let it go.
+3. **You're in another process at the same company:** follow up through that
+   recruiter.
+4. **The application got past the first stage:** follow up. The message
+   depends on how far it got.
+5. **You know someone there:** follow up through them. A referral is asked
+   first, then a recruiter, a coffee chat, an interviewer, and anyone else.
+6. **It's still within your usual reply time:** give it a little longer.
+7. **This company has answered you before:** follow up once.
+8. **Otherwise:** let it go.
+
+When the advice is to let it go, it becomes **reapply next season** if you
+reached a recruiter screen or further there, or you know someone who could
+refer you. Company names are matched loosely, so the same company written in
+slightly different ways in different applications still counts as one.
+
+### Storage
+
+`store.py` holds the SQLite schema and every query:
+
+| Table | What it holds |
+|---|---|
+| `applications` | the company, role, status, dates and notes |
+| `events` | every status change, with its date |
+| `resume` | the text and what was read from it |
+| `analyses` | odds checks |
+| `contacts` | the people you know at companies |
+| `chats`, `chat_messages` | saved conversations |
+| `meta` | settings |
+
+Keeping every status change as a dated event is what makes most of the app
+possible: how long a company took to answer, the furthest stage an
+application reached before it closed, and how long it's been silent. Imports
+mark dates they had to guess as estimates.
+
+New tables are created on startup if they're missing, and new columns are
+added by a short list of migrations. So an older database upgrades itself.
+
+### CSV import
+
+`importer.py` works in two steps:
+
+1. **`preview`** reads the file and guesses each column from its header. It
+   handles commas, semicolons or tabs between columns, a byte-order mark,
+   US-style dates and status names it doesn't know.
+2. **`commit`** matches applications by company and role. New ones are added.
+   Ones it already has only ever move forward (Applied → Interview) or close
+   (→ Rejected), so an older export can't undo newer progress.
+
+### Resumes
+
+`resume.py` gets the text out of the file:
+
+- PDFs, with `pypdf`;
+- Word files, read directly from the `.docx` file's XML, with no extra
+  library;
+- plain-text files.
+
+It then splits the text into sections and reads the fields with rules. When
+the AI is on, its reading is merged in using the checks described above.
+
+### The website
+
+The frontend lives in `frontend/` and uses React 19, TypeScript and Vite,
+with [Recharts](https://recharts.org) for the charts.
+
+- **Routing:** each page is a URL hash such as `#/ghosted`, so the server only
+  ever has to serve `index.html`.
+- **API calls:** `api.ts` is a typed client for every endpoint, and the
+  `useAsync` hook in `hooks.ts` loads data for each page.
+- **Streaming chat answers:** `askAI` in `api.ts` reads the server's stream, which
+  sends the answer one line of JSON at a time as the model writes it.
+  Stopping an answer cancels the request, and nothing is saved until an
+  answer is complete.
+- **Rendering AI answers:** `components/Markdown.tsx` turns the AI's Markdown
+  into React elements and never inserts raw HTML.
+- **Themes:** light and dark come from color variables in `styles.css`. The
+  theme follows your system unless you pick one in Settings.
+
+For frontend work, run the server, then:
+
+```bash
+cd frontend && npm run dev
+```
+
+That serves the site at http://127.0.0.1:5174, reloads it as you edit, and
+forwards `/api` to the server on 8100.
+
+### API
+
+Everything the website does goes through these endpoints. FastAPI also
+documents them at http://127.0.0.1:8100/docs.
+
+| Area | Endpoints |
+|---|---|
+| Applications | `GET/POST /api/applications`, `GET/PATCH/DELETE /api/applications/{id}`, `POST …/status`, `…/snooze`, `…/followed-up` |
+| Import | `POST /api/import/preview`, `POST /api/import/commit` |
+| Showcase | `GET /api/overview`, `POST /api/brag` |
+| Ghosted | `GET /api/ghosts`, `POST /api/ghosts/confirm` |
+| People | `GET/POST /api/contacts`, `DELETE /api/contacts/{id}` |
+| Resume | `GET/POST/DELETE /api/resume`, `GET /api/resume/text`, `PUT /api/profile` |
+| Odds | `GET/POST /api/odds`, `GET/DELETE /api/odds/{id}`, `POST …/rescore`, `POST …/summary` |
+| Ask AI | `GET/POST /api/chats`, `GET/DELETE /api/chats/{id}`, `POST /api/chats/{id}/messages` (streamed) |
+| Settings | `GET/PUT /api/settings`, `GET /api/ai/status`, `GET /api/meta` |
+
+## Project layout
+
+```
+main.py                   starts the server (port 8100)
+showcase/
+  api.py                  the web API, and serves the built website
+  store.py                SQLite: schema, migrations, every query
+  paths.py                where the database lives on each system
+  models.py               statuses, stage order, date parsing, contact kinds
+  resume.py               resume text from PDF/Word/text, rule-based reading, AI merge
+  skills.py               ~150 skills, their aliases, and the skills each implies
+  odds.py                 posting requirements, hard requirements, fit score, verdict
+  insights.py             showcase numbers, funnel, ghost detection, reply timing, advice
+  importer.py             CSV import (Simplify or any spreadsheet)
+  ai.py                   Ollama client, fallback, prompts, number checks, streaming
+  chat.py                 Ask AI: the facts the model gets, conversation history
+frontend/src/
+  App.tsx                 the page shell, menu and AI status
+  api.ts                  typed client for the API
+  pages/                  Showcase, Applications, Ghosted, Odds, Ask AI, Resume, Settings
+  components/             application panel, CSV import, people you know, Markdown, shared UI
+deploy/                   the optional Mac app: build script, what it does, its icon
+tests/                    unit and API tests, with a fake Ollama server
+docs/screenshots/         the images in this README
+```
 
 ## Tests
 
@@ -185,49 +498,16 @@ with the AI off, using built-in rules that are less thorough.
 .venv/bin/python -m unittest discover -s tests -t .
 ```
 
-123 tests, using a made-up student's resume, posting and Simplify-style CSV
-(`tests/support.py`):
+There are 123 tests. They use a made-up student's resume, job posting and
+Simplify-style CSV (`tests/support.py`), and a fake Ollama server
+(`tests/fake_ollama.py`) that answers like the real one, streaming included.
+They never touch your own data.
 
-- `test_core.py`: statuses and dates, skill matching, resume reading, the
-  odds score and verdict, CSV import and re-import, ghost detection.
-- `test_behavior.py`: PDF resumes (built by hand in the test), editing
-  history, messy CSVs (semicolons, BOM, US dates, unknown statuses, next
-  season's re-application), ghost thresholds and reply timing, role families,
-  profile-dependent verdicts, sponsorship and graduation wording, and the API
-  edge cases.
-- `test_ai.py`: the AI paths against a fake Ollama server
-  (`tests/fake_ollama.py`): request shape, retry for older models, PC → Mac
-  fallback, the status cache, and that invented skills, highlights and numbers
-  are dropped.
-- `test_advice.py`: what the Ghosted page tells you to do about each
-  application (follow up, wait, let go, reapply), the follow-up message,
-  matching the same company under different names, "I followed up", the
-  people you know (who gets asked first, what the message says), and
-  upgrading a database made before follow-ups were tracked.
-- `test_chat.py`: Ask AI: the facts the model gets, trimming the
-  conversation to fit, the number check, the streamed answer and how it's
-  saved, an answer that breaks off, older models, and the contacts API.
-- `test_api.py`: the web API end to end with the AI off.
-
-## Code
-
-```
-main.py                   starts the server (port 8100)
-showcase/
-  api.py                  web API + serves the built site
-  store.py                SQLite: applications, status history, resume, checks, contacts, chats
-  models.py               statuses, stage order, date parsing
-  resume.py               PDF/DOCX/TXT text, rule-based reading, AI merge
-  skills.py               ~150 skills with aliases and implied skills
-  odds.py                 requirements, hard gates, score, verdict, facts for the AI
-  insights.py             showcase numbers, funnel, ghosts, reply timing, what to do per ghost
-  importer.py             Simplify/CSV import
-  ai.py                   Ollama client, PC → Mac fallback, prompts, number check, streaming
-  chat.py                 Ask AI: the facts the chat gets, history, number check
-frontend/src/
-  pages/                  Showcase, Applications, Ghosted, Odds, Ask AI, Resume, Settings
-  components/             application panel, people you know, CSV import, Markdown, shared UI
-tests/
-deploy/                   the Mac app: build script, what it does, its icon
-docs/screenshots/         README images (light and dark), from made-up demo data
-```
+| File | What it covers |
+|---|---|
+| `test_core.py` | statuses and dates, skill matching, resume reading, the odds score and verdict, CSV import and re-import, ghost detection |
+| `test_behavior.py` | PDF resumes, editing history, messy CSVs, ghost limits and reply timing, kinds of roles, verdicts that depend on your profile, and API edge cases |
+| `test_ai.py` | request format, the retry for older models, the fallback, the connection cache, and that invented skills, highlights and numbers are dropped |
+| `test_advice.py` | the advice for each silent application, the follow-up message, matching company names, the people you know, upgrading an older database |
+| `test_chat.py` | the facts the chat gets, trimming the conversation, the number check, streaming and saving answers, an answer cut off partway |
+| `test_api.py` | the whole API end to end with the AI off |
