@@ -2,7 +2,9 @@
 
 It answers /api/tags with one model and /api/chat with a scripted JSON reply
 chosen by which job the request is for (read a resume, read a posting, write
-a verdict, write a brag sheet). Every request is recorded for assertions.
+a verdict, write a brag sheet). Chat requests with "stream": true get their
+answer back a few words at a time, like Ollama sends it. Every request is
+recorded for assertions.
 """
 
 from __future__ import annotations
@@ -53,8 +55,15 @@ BRAG_REPLY = {
 }
 
 
+FAIL_AFTER = "<<fail>>"   # in a streamed answer: stop here and send this error instead
+
+CHAT_REPLY = "**Follow up with Zillow** this week. You have 45 days left."   # 45 isn't in the facts
+
+
 def default_reply(body: Dict[str, Any]) -> Dict[str, Any]:
     system = body["messages"][0]["content"]
+    if body.get("stream"):
+        return CHAT_REPLY
     if "resume" in system and "form" in system:
         return RESUME_REPLY
     if "job posting" in system:
@@ -99,7 +108,29 @@ class FakeOllama:
                     return
                 answer = fake.reply(body)
                 content = answer if isinstance(answer, str) else json.dumps(answer)
-                self._send(200, {"message": {"role": "assistant", "content": content}})
+                if body.get("stream"):
+                    self._stream(content)
+                else:
+                    self._send(200, {"message": {"role": "assistant", "content": content}})
+
+            def _stream(self, content: str) -> None:
+                """Send the answer as Ollama does: a JSON line per piece, then
+                a final line with done: true. FAIL_AFTER in the answer makes
+                it break off with an error at that point instead."""
+                self.send_response(200)
+                self.send_header("Content-Type", "application/x-ndjson")
+                self.end_headers()
+                text, _, failure = content.partition(FAIL_AFTER)
+                words = text.split(" ")
+                for i, word in enumerate(words):
+                    piece = word + (" " if i < len(words) - 1 else "")
+                    line = {"message": {"role": "assistant", "content": piece}, "done": False}
+                    self.wfile.write((json.dumps(line) + "\n").encode())
+                    self.wfile.flush()
+                if failure:
+                    self.wfile.write((json.dumps({"error": failure}) + "\n").encode())
+                    return
+                self.wfile.write((json.dumps({"message": {"role": "assistant", "content": ""}, "done": True}) + "\n").encode())
 
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.url = f"http://127.0.0.1:{self.server.server_address[1]}"

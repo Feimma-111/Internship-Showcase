@@ -2,7 +2,8 @@ import { useState } from "react";
 import type { PageProps } from "../App";
 import { api, type AdviceAction, type GhostReport, type GhostRow } from "../api";
 import { AppSheet } from "../components/AppSheet";
-import { ErrorText, Kpi, Spinner, StatusChip, toast } from "../components/ui";
+import { KnowSomeoneSheet } from "../components/People";
+import { copyText, ErrorText, Kpi, Spinner, StatusChip, toast } from "../components/ui";
 import { daysSince, plural, shortDate } from "../format";
 import { useAsync } from "../hooks";
 
@@ -156,6 +157,7 @@ function AdviceSection({ title, hint, rows, onOpen, onChanged, empty }: {
 function AdviceCard({ row: r, onOpen, onChanged, onGhosted }: {
   row: GhostRow; onOpen: (id: number) => void; onChanged: () => void; onGhosted: (ids: number[]) => void;
 }) {
+  const [knowing, setKnowing] = useState(false);
   const a = r.advice;
   if (!a) return null;
   const waitDays = a.wait_until ? Math.max(1, -(daysSince(a.wait_until) ?? 0)) : 0;
@@ -230,35 +232,15 @@ function AdviceCard({ row: r, onOpen, onChanged, onGhosted }: {
             {reply}
             <button className="btn ghost small" title="Hide for 2 weeks"
               onClick={() => snooze(14, `${r.company}: waiting 2 more weeks`)}>Still hopeful</button>
+            {a.action === "let_go" && (
+              <button className="btn ghost small" onClick={() => setKnowing(true)}>I know someone there</button>
+            )}
           </>
         )}
       </div>
+      {knowing && <KnowSomeoneSheet company={r.company} onClose={() => setKnowing(false)} onSaved={onChanged} />}
     </article>
   );
-}
-
-/** Copy to the clipboard, falling back to the older select-and-copy way
- * where the clipboard API is blocked. */
-async function copyText(text: string): Promise<boolean> {
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch {
-    const box = document.createElement("textarea");
-    box.value = text;
-    box.setAttribute("readonly", "");
-    box.style.position = "fixed";
-    box.style.opacity = "0";
-    document.body.appendChild(box);
-    box.select();
-    try {
-      return document.execCommand("copy");
-    } catch {
-      return false;
-    } finally {
-      box.remove();
-    }
-  }
 }
 
 function QuietSection({ rows, onOpen, onChanged }: { rows: GhostRow[]; onOpen: (id: number) => void; onChanged: () => void }) {

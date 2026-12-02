@@ -3,6 +3,7 @@ import { api, type AIStatus } from "./api";
 import { ToastHost } from "./components/ui";
 import { applyTheme, go, useAsync, useRoute } from "./hooks";
 import { Applications } from "./pages/Applications";
+import { Chat } from "./pages/Chat";
 import { Ghosted } from "./pages/Ghosted";
 import { Odds } from "./pages/Odds";
 import { Resume } from "./pages/Resume";
@@ -14,6 +15,7 @@ const PAGES = [
   { id: "applications", label: "Applications" },
   { id: "ghosted", label: "Ghosted" },
   { id: "odds", label: "Odds check" },
+  { id: "chat", label: "Ask AI" },
   { id: "resume", label: "Resume" },
   { id: "settings", label: "Settings" },
 ];
@@ -89,6 +91,7 @@ export default function App() {
         {page === "applications" && <Applications {...props} params={route.params} />}
         {page === "ghosted" && <Ghosted {...props} />}
         {page === "odds" && <Odds {...props} params={route.params} />}
+        {page === "chat" && <Chat {...props} />}
         {page === "resume" && <Resume {...props} />}
         {page === "settings" && <Settings {...props} />}
       </main>

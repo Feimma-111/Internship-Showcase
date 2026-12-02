@@ -5,10 +5,13 @@ It does four reading-and-writing jobs, each asked for in a fixed JSON shape:
   * read a job posting into requirements,
   * write a candid verdict from the odds check's computed facts,
   * write a short "brag sheet" from your showcase stats.
+It also chats on the Ask AI page (see chat.py), streaming its answer.
 
 It is never asked to calculate. Scores, rates and day counts come from
 Python; the model only reads text and describes facts it's given, and its
-answers are checked against the source text before they're used.
+answers are checked against the source text before they're used. Chat
+answers can't be filtered the same way, so numbers in them that aren't in
+your data are pointed out instead.
 
 Your AI usually lives on your PC (reached over Tailscale). When it's off, the
 app can fall back to Ollama on this computer, if it has one.
@@ -23,7 +26,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, Iterator, List, Optional, Sequence, Tuple
 
 LOCAL_URL = "http://127.0.0.1:11434"
 
@@ -58,23 +61,32 @@ class OllamaClient:
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
 
-    def _request(self, path: str, body: Optional[Dict[str, Any]] = None, timeout: Optional[float] = None) -> Any:
+    def _open(self, path: str, body: Optional[Dict[str, Any]] = None, timeout: Optional[float] = None) -> Any:
         data = json.dumps(body).encode() if body is not None else None
         request = urllib.request.Request(self.base_url + path, data=data, headers={"Content-Type": "application/json"})
         try:
-            with urllib.request.urlopen(request, timeout=timeout or self.timeout) as response:
-                return json.load(response)
+            return urllib.request.urlopen(request, timeout=timeout or self.timeout)
         except urllib.error.HTTPError as exc:
             detail = ""
             try:
                 detail = json.load(exc).get("error", "")
             except Exception:
                 pass
+            finally:
+                exc.close()
             raise AIError(detail or f"Ollama returned HTTP {exc.code}") from exc
         except (urllib.error.URLError, OSError) as exc:
             raise AIUnavailable(f"can't reach {self.base_url}") from exc
+
+    def _request(self, path: str, body: Optional[Dict[str, Any]] = None, timeout: Optional[float] = None) -> Any:
+        response = self._open(path, body, timeout)
+        try:
+            with response:
+                return json.load(response)
         except ValueError as exc:
             raise AIError("Ollama sent a response that wasn't JSON") from exc
+        except OSError as exc:
+            raise AIUnavailable(f"lost the connection to {self.base_url}") from exc
 
     def models(self) -> List[str]:
         """Installed chat models. A short timeout: this is the 'is it on?' check."""
@@ -109,6 +121,43 @@ class OllamaClient:
         if not isinstance(data, dict):
             raise AIError("the model's answer had the wrong shape; try again")
         return data
+
+
+    def chat_stream(self, model: str, messages: List[Dict[str, str]], *,
+                    temperature: float = 0.3) -> Iterator[str]:
+        """A free-form chat answer, yielded piece by piece as the model writes it."""
+        body: Dict[str, Any] = {
+            "model": model,
+            "stream": True,
+            "think": False,
+            "options": {"temperature": temperature, "num_ctx": 8192},
+            "messages": messages,
+        }
+        try:
+            response = self._open("/api/chat", body)
+        except AIError as exc:
+            if isinstance(exc, AIUnavailable) or "think" not in str(exc).lower():
+                raise
+            body.pop("think")  # older models don't accept the setting at all
+            response = self._open("/api/chat", body)
+        with response:
+            try:
+                for line in response:
+                    if not line.strip():
+                        continue
+                    try:
+                        chunk = json.loads(line)
+                    except ValueError as exc:
+                        raise AIError("Ollama sent a response that wasn't JSON") from exc
+                    if chunk.get("error"):
+                        raise AIError(str(chunk["error"]))
+                    piece = (chunk.get("message") or {}).get("content") or ""
+                    if piece:
+                        yield piece
+                    if chunk.get("done"):
+                        return
+            except OSError as exc:
+                raise AIUnavailable(f"lost the connection to {self.base_url}") from exc
 
 
 def pick_model(installed: Sequence[str], preferred: str) -> Optional[str]:

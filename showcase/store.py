@@ -14,7 +14,7 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
 
-from .models import STATUSES
+from .models import CONTACT_KINDS, STATUSES
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -56,6 +56,34 @@ CREATE TABLE IF NOT EXISTS resume (
     parsed_by    TEXT NOT NULL,       -- model name, or 'rules' without AI
     uploaded_at  TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS contacts (
+    id          INTEGER PRIMARY KEY,
+    company     TEXT NOT NULL,
+    name        TEXT NOT NULL DEFAULT '',
+    kind        TEXT NOT NULL DEFAULT 'other',   -- see models.CONTACT_KINDS
+    on_date     TEXT,                            -- when you talked, if you remember
+    note        TEXT NOT NULL DEFAULT '',
+    created_at  TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS chats (
+    id          INTEGER PRIMARY KEY,
+    title       TEXT NOT NULL,
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS chat_messages (
+    id          INTEGER PRIMARY KEY,
+    chat_id     INTEGER NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+    role        TEXT NOT NULL,                   -- user | assistant
+    content     TEXT NOT NULL,
+    model       TEXT NOT NULL DEFAULT '',
+    unverified  TEXT NOT NULL DEFAULT '[]',      -- JSON: numbers in the answer that aren't in your data
+    created_at  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS messages_by_chat ON chat_messages(chat_id, id);
 
 CREATE TABLE IF NOT EXISTS analyses (
     id              INTEGER PRIMARY KEY,
@@ -311,3 +339,76 @@ class Store:
     def delete_analysis(self, analysis_id: int) -> None:
         with self.db:
             self.db.execute("DELETE FROM analyses WHERE id = ?", (analysis_id,))
+
+    # ------------------------------------------------------------ people you know
+    def list_contacts(self) -> List[Dict[str, Any]]:
+        return [dict(r) for r in self.db.execute(
+            "SELECT * FROM contacts ORDER BY lower(company), COALESCE(on_date, created_at) DESC, id DESC")]
+
+    def get_contact(self, contact_id: int) -> Optional[Dict[str, Any]]:
+        row = self.db.execute("SELECT * FROM contacts WHERE id = ?", (contact_id,)).fetchone()
+        return dict(row) if row else None
+
+    def add_contact(self, fields: Dict[str, Any]) -> int:
+        kind = fields.get("kind") or "other"
+        if kind not in CONTACT_KINDS:
+            raise ValueError(f"unknown kind {kind!r}")
+        with self.db:
+            cur = self.db.execute(
+                "INSERT INTO contacts (company, name, kind, on_date, note, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                (fields["company"].strip(), (fields.get("name") or "").strip(), kind, fields.get("on_date") or None,
+                 (fields.get("note") or "").strip(), now()),
+            )
+        return int(cur.lastrowid)
+
+    def delete_contact(self, contact_id: int) -> None:
+        with self.db:
+            self.db.execute("DELETE FROM contacts WHERE id = ?", (contact_id,))
+
+    # ------------------------------------------------------------ chats with the AI
+    def list_chats(self) -> List[Dict[str, Any]]:
+        return [dict(r) for r in self.db.execute(
+            "SELECT c.*, (SELECT COUNT(*) FROM chat_messages m WHERE m.chat_id = c.id) AS messages "
+            "FROM chats c ORDER BY c.updated_at DESC, c.id DESC")]
+
+    def get_chat(self, chat_id: int) -> Optional[Dict[str, Any]]:
+        row = self.db.execute("SELECT * FROM chats WHERE id = ?", (chat_id,)).fetchone()
+        if not row:
+            return None
+        chat = dict(row)
+        chat["messages"] = []
+        for m in self.db.execute("SELECT * FROM chat_messages WHERE chat_id = ? ORDER BY id", (chat_id,)):
+            message = dict(m)
+            message["unverified"] = json.loads(message["unverified"])
+            del message["chat_id"]
+            chat["messages"].append(message)
+        return chat
+
+    def add_chat(self, title: str = "New chat") -> int:
+        stamp = now()
+        with self.db:
+            cur = self.db.execute("INSERT INTO chats (title, created_at, updated_at) VALUES (?, ?, ?)",
+                                  (title, stamp, stamp))
+        return int(cur.lastrowid)
+
+    def add_exchange(self, chat_id: int, question: str, answer: str, model: str, unverified: List[str]) -> None:
+        """Save a question and its answer together, so a failed answer leaves
+        no half-finished exchange behind. The first question names the chat."""
+        stamp = now()
+        with self.db:
+            first = not self.db.execute("SELECT 1 FROM chat_messages WHERE chat_id = ? LIMIT 1", (chat_id,)).fetchone()
+            self.db.execute("INSERT INTO chat_messages (chat_id, role, content, created_at) VALUES (?, 'user', ?, ?)",
+                            (chat_id, question, stamp))
+            self.db.execute(
+                "INSERT INTO chat_messages (chat_id, role, content, model, unverified, created_at) "
+                "VALUES (?, 'assistant', ?, ?, ?, ?)", (chat_id, answer, model, json.dumps(unverified), stamp))
+            if first:
+                title = " ".join(question.split())
+                title = title if len(title) <= 60 else title[:57].rstrip() + "…"
+                self.db.execute("UPDATE chats SET title = ?, updated_at = ? WHERE id = ?", (title, stamp, chat_id))
+            else:
+                self.db.execute("UPDATE chats SET updated_at = ? WHERE id = ?", (stamp, chat_id))
+
+    def delete_chat(self, chat_id: int) -> None:
+        with self.db:
+            self.db.execute("DELETE FROM chats WHERE id = ?", (chat_id,))

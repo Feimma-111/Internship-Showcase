@@ -37,10 +37,15 @@ class Apps:
         return app
 
 
-def advise(app, apps=(), answer_days=(), me=""):
+def advise(app, apps=(), answer_days=(), me="", contacts=()):
     state = insights.ghost_state(app, TODAY)
     assert state and state["kind"] != "quiet", state
-    return insights.ghost_advice(app, state, [app, *apps], TODAY, list(answer_days), me)
+    return insights.ghost_advice(app, state, [app, *apps], TODAY, list(answer_days), me, list(contacts))
+
+
+def person(company="Zillow", kind="coffee_chat", name="", on=None, note=""):
+    return {"id": 1, "company": company, "name": name, "kind": kind, "on_date": ago(on) if on is not None else None,
+            "note": note, "created_at": "x"}
 
 
 class GhostAdviceTest(unittest.TestCase):
@@ -97,7 +102,7 @@ class GhostAdviceTest(unittest.TestCase):
     def test_cold_application_with_no_contact_means_let_go(self):
         advice = advise(self.a.make(applied=40))
         self.assertEqual(advice["action"], "let_go")
-        self.assertIn("You haven't talked to anyone at Globex, so there's no one to follow up with.", advice["why"])
+        self.assertIn("You haven't recorded talking to anyone at Globex, so there's no one to follow up with.", advice["why"])
         self.assertIsNone(advice["note"])
         self.assertIsNone(advice["wait_until"])
 
@@ -170,6 +175,75 @@ class GhostAdviceTest(unittest.TestCase):
         self.assertEqual([r["company"] for r in report["ghosted"]], ["Umbrella", "Initech"])
         self.assertEqual(report["stalled"][0]["advice"]["action"], "follow_up")
         self.assertNotIn("advice", report["quiet"][0])
+
+
+class PeopleYouKnowTest(unittest.TestCase):
+    """A coffee chat, recruiter or referral at the company changes the advice."""
+
+    def setUp(self):
+        self.a = Apps()
+        self.app = self.a.make(company="Zillow", role="Software Engineer Intern", applied=39)
+
+    def test_without_anyone_recorded_it_says_so(self):
+        advice = advise(self.app)
+        self.assertEqual(advice["action"], "let_go")
+        self.assertIn("You haven't recorded talking to anyone at Zillow, so there's no one to follow up with.",
+                      advice["why"])
+
+    def test_a_coffee_chat_means_ask_that_person(self):
+        advice = advise(self.app, me="Jordan Avery", contacts=[person(note="Went well")])
+        self.assertEqual(advice["action"], "follow_up")
+        self.assertIn("You had a coffee chat with someone at Zillow.", advice["why"])
+        self.assertIn("Your note: “Went well”", advice["why"])
+        self.assertEqual(advice["steps"][0], "Message the person you had a coffee chat with: say you applied for "
+                                             "Software Engineer Intern and ask if they can check on it or refer you.")
+        note = advice["note"]
+        self.assertTrue(note.startswith("Hi [name],\n\nThanks again for taking the time to chat."))
+        self.assertIn("I applied for the Software Engineer Intern position on October 22", note)
+        self.assertIn("refer me if that's possible", note)
+        self.assertTrue(note.endswith("Jordan Avery"))
+
+    def test_a_named_dated_contact_is_used_by_name(self):
+        advice = advise(self.app, contacts=[person(name="Sam Lee", on=20)])
+        self.assertIn("You had a coffee chat with Sam Lee at Zillow on November 10.", advice["why"])
+        self.assertTrue(advice["steps"][0].startswith("Message Sam Lee:"))
+        self.assertTrue(advice["note"].startswith("Hi Sam,\n\nThanks again for taking the time to chat on November 10."))
+
+    def test_a_referral_comes_before_a_coffee_chat(self):
+        people = [person(name="Sam Lee", on=5), person(kind="referral", name="Ana Ruiz", on=40)]
+        advice = advise(self.app, contacts=people)
+        self.assertIn("Ana Ruiz at Zillow referred you on October 21.", advice["why"])
+        self.assertIn("Thanks again for referring me for the Software Engineer Intern position.", advice["note"])
+        self.assertIn("say you haven't heard back", advice["steps"][0])
+
+    def test_a_recruiter_is_asked_for_the_right_person(self):
+        advice = advise(self.app, contacts=[person(kind="recruiter", name="Kim Park")])
+        self.assertIn("You've talked with Kim Park, a recruiter at Zillow.", advice["why"])
+        self.assertIn("point me to the right person", advice["note"])
+
+    def test_people_at_other_companies_do_not_count(self):
+        self.assertEqual(advise(self.app, contacts=[person(company="Redfin")])["action"], "let_go")
+        # The same company written differently still counts.
+        self.assertEqual(advise(self.app, contacts=[person(company="Zillow, Inc.")])["action"], "follow_up")
+
+    def test_after_two_months_a_contact_means_reapply_with_their_help(self):
+        old = self.a.make(company="Zillow", applied=70)
+        advice = advise(old, contacts=[person(name="Sam Lee")])
+        self.assertEqual(advice["action"], "reapply")
+        self.assertIn("You had a coffee chat with Sam Lee at Zillow.", advice["why"])
+        self.assertIn("Stay in touch with Sam Lee", advice["steps"][1])
+
+    def test_mid_process_still_goes_to_the_recruiter_with_a_word_from_them(self):
+        stalled = self.a.make(company="Zillow", status="interview", applied=50, events=[("interview", 25)])
+        advice = advise(stalled, contacts=[person(name="Sam Lee")])
+        self.assertEqual(advice["action"], "follow_up")
+        self.assertTrue(advice["steps"][0].startswith("Email your recruiter or interviewer"))
+        self.assertEqual(advice["steps"][1], "You could also ask Sam Lee to put in a word.")
+
+    def test_report_passes_contacts_through(self):
+        report = insights.ghost_report([self.app], TODAY, contacts=[person()])
+        self.assertEqual(report["ghosted"][0]["advice"]["action"], "follow_up")
+        self.assertEqual(report["todo"]["follow_up"], 1)
 
 
 class FollowUpApiTest(unittest.TestCase):

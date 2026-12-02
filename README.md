@@ -1,17 +1,19 @@
 # Internship Showcase
 
 Shows off your internship-search wins, gives each posting an honest read on
-whether you have a real shot, and flags the applications that have ghosted
-you. It reads your resume, imports Simplify's CSV export, and uses your own
-local AI (Ollama on your PC, or this Mac when the PC is off). Nothing goes to
-a cloud service.
+whether you have a real shot, flags the applications that have ghosted you
+(and says what to do about each), and lets you chat with an AI that knows
+your search. It reads your resume, imports Simplify's CSV export, and uses
+your own local AI (Ollama on your PC, or this Mac when the PC is off).
+Nothing goes to a cloud service.
 
 **How it avoids made-up answers.** Every number (scores, rates, day counts)
 is computed in Python. The AI only reads text (your resume, a job posting)
 and writes descriptions of facts it's handed. Whatever it claims is checked
 before it's used: a skill only counts if your resume mentions it, a GPA
 cutoff only if the posting states it, and any sentence quoting a number that
-isn't in the facts is dropped.
+isn't in the facts is dropped. In the chat, where answers are free-form,
+numbers that aren't in your data are pointed out under the answer instead.
 
 Same stack as Finance Tracker: Python/FastAPI over SQLite, a React +
 TypeScript frontend, pinned dependencies, and tests.
@@ -62,15 +64,18 @@ next steps:
 
 - **Follow up once** when someone there already knows you: you're stalled
   after an assessment, screen or interview, you're in another process with
-  them (ask that recruiter), or they've answered you before. It comes with a
-  ready message to copy. Press **I followed up** and it's hidden for 10 days;
-  no answer by then means let it go.
+  them (ask that recruiter), you know someone there (a coffee chat, a
+  recruiter, a referral), or they've answered you before. It comes with a
+  ready message to copy, written to that person when there is one. Press
+  **I followed up** and it's hidden for 10 days; no answer by then means let
+  it go.
 - **Give it a little longer** when your own reply times say answers still
   arrive this late, or you followed up less than 10 days ago.
 - **Let it go** after two months of silence, after an unanswered follow-up,
-  or when you've never talked to anyone there.
+  or when you haven't recorded talking to anyone there. If you have, press
+  **I know someone there** and add them.
 - **Let it go, reapply next season** when you got to a recruiter screen or
-  further with them, so they've seen you as a real candidate.
+  further with them, or you know someone there who could refer you.
 
 The advice comes from fixed rules over your own data (no AI), so it's the
 same each time you look. Mark the ones to let go as ghosted in one click, or
@@ -81,11 +86,23 @@ same each time you look. Mark the ones to let go as ghosted in one click, or
   <img alt="The Ghosted page: how many applications look ghosted, the share never answered, the typical reply time, a count of what to do (follow up, reapply next season, let go), and a card for each ghosted company with its advice, the reasons, next steps and buttons" src="docs/screenshots/ghosted-light.png">
 </picture>
 
+### Ask AI
+
+A chat with your local AI. Each question goes with a summary of what the app
+knows: your resume details, your numbers, every open application, the
+Ghosted advice, and the people you know at each company. Ask which
+applications to follow up on, where you're getting traction, or for help
+writing a message. Answers stream in as they're written. Chats are saved,
+and a question and its answer are saved together only once the answer is
+complete. A small model can still mix up details (a role's exact title, say),
+so check names before you send anything.
+
 ### Applications, Resume, Settings
 
 - **Applications.** Import Simplify's *Export CSV* (columns are guessed and
   you can correct them), add applications by hand, update statuses, and see
-  each application's history. Re-importing a newer export only moves statuses
+  each application's history and the people you know at that company
+  (coffee chats, recruiters, referrals). Re-importing a newer export only moves statuses
   forward or closes them. It never duplicates and never undoes progress you
   recorded here.
 - **Resume.** Upload a PDF, Word or text resume. Check what was read, fix
@@ -149,7 +166,7 @@ with the AI off, using built-in rules that are less thorough.
 .venv/bin/python -m unittest discover -s tests -t .
 ```
 
-100 tests, using a made-up student's resume, posting and Simplify-style CSV
+123 tests, using a made-up student's resume, posting and Simplify-style CSV
 (`tests/support.py`):
 
 - `test_core.py`: statuses and dates, skill matching, resume reading, the
@@ -165,8 +182,12 @@ with the AI off, using built-in rules that are less thorough.
   are dropped.
 - `test_advice.py`: what the Ghosted page tells you to do about each
   application (follow up, wait, let go, reapply), the follow-up message,
-  matching the same company under different names, "I followed up", and
+  matching the same company under different names, "I followed up", the
+  people you know (who gets asked first, what the message says), and
   upgrading a database made before follow-ups were tracked.
+- `test_chat.py`: Ask AI: the facts the model gets, trimming the
+  conversation to fit, the number check, the streamed answer and how it's
+  saved, an answer that breaks off, older models, and the contacts API.
 - `test_api.py`: the web API end to end with the AI off.
 
 ## Code
@@ -175,17 +196,18 @@ with the AI off, using built-in rules that are less thorough.
 main.py                   starts the server (port 8100)
 showcase/
   api.py                  web API + serves the built site
-  store.py                SQLite: applications, status history, resume, checks
+  store.py                SQLite: applications, status history, resume, checks, contacts, chats
   models.py               statuses, stage order, date parsing
   resume.py               PDF/DOCX/TXT text, rule-based reading, AI merge
   skills.py               ~150 skills with aliases and implied skills
   odds.py                 requirements, hard gates, score, verdict, facts for the AI
   insights.py             showcase numbers, funnel, ghosts, reply timing, what to do per ghost
   importer.py             Simplify/CSV import
-  ai.py                   Ollama client, PC → Mac fallback, prompts, number check
+  ai.py                   Ollama client, PC → Mac fallback, prompts, number check, streaming
+  chat.py                 Ask AI: the facts the chat gets, history, number check
 frontend/src/
-  pages/                  Showcase, Applications, Ghosted, Odds, Resume, Settings
-  components/             application panel, CSV import, shared UI
+  pages/                  Showcase, Applications, Ghosted, Odds, Ask AI, Resume, Settings
+  components/             application panel, people you know, CSV import, Markdown, shared UI
 tests/
 docs/screenshots/         README images (light and dark), from made-up demo data
 ```

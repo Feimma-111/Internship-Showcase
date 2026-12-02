@@ -105,3 +105,27 @@ export function ToastHost() {
 export function ErrorText({ error }: { error?: string | null }) {
   return error ? <p className="error-text" role="alert">{error}</p> : null;
 }
+
+/** Copy to the clipboard, falling back to the older select-and-copy way
+ * where the clipboard API is blocked. */
+export async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    const box = document.createElement("textarea");
+    box.value = text;
+    box.setAttribute("readonly", "");
+    box.style.position = "fixed";
+    box.style.opacity = "0";
+    document.body.appendChild(box);
+    box.select();
+    try {
+      return document.execCommand("copy");
+    } catch {
+      return false;
+    } finally {
+      box.remove();
+    }
+  }
+}

@@ -201,8 +201,68 @@ def _note(app: Dict[str, Any], me: str, via: Optional[Dict[str, Any]] = None) ->
     return f"Hi [name],\n\n{body}\n\nThank you,\n{me or '[Your name]'}"
 
 
+# Who's most useful to ask, first to last.
+_CONTACT_ORDER = ["referral", "recruiter", "coffee_chat", "interviewer", "event", "other"]
+_THEM = {"referral": "the person who referred you", "recruiter": "the recruiter",
+         "coffee_chat": "the person you had a coffee chat with", "interviewer": "your interviewer",
+         "event": "the person you met", "other": "your contact"}
+
+
+def best_contact(contacts: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
+    """The most useful person to ask: a referrer before a recruiter before a
+    coffee chat, and the most recent of each."""
+    def order(c: Dict[str, Any]) -> Any:
+        kind = _CONTACT_ORDER.index(c["kind"]) if c["kind"] in _CONTACT_ORDER else len(_CONTACT_ORDER)
+        return kind, -(_d(c.get("on_date")) or date.min).toordinal()
+    return min(contacts, key=order)
+
+
+def _them(contact: Dict[str, Any]) -> str:
+    return contact["name"] or _THEM.get(contact["kind"], "your contact")
+
+
+def contact_line(contact: Dict[str, Any], company: str) -> str:
+    """'You had a coffee chat with Sam Lee at Zillow on November 3.'"""
+    name, kind = contact["name"], contact["kind"]
+    on = _d(contact.get("on_date"))
+    when = f" on {_day(on)}" if on else ""
+    if kind == "coffee_chat":
+        return f"You had a coffee chat with {name or 'someone'} at {company}{when}."
+    if kind == "recruiter":
+        return f"You've talked with {name + ', a recruiter' if name else 'a recruiter'} at {company}{when}."
+    if kind == "referral":
+        return f"{name or 'Someone'} at {company} referred you{when}."
+    if kind == "interviewer":
+        return f"You've met {name or 'an interviewer'} at {company}{when}."
+    if kind == "event":
+        return f"You met {name or 'someone'} from {company} at an event{when}."
+    return f"You've talked with {name or 'someone'} at {company}{when}."
+
+
+def _contact_note(app: Dict[str, Any], contact: Dict[str, Any], me: str) -> str:
+    """A message to the person you know there, asking them to check on it."""
+    role = app["role"]
+    applied = _d(app.get("applied_on"))
+    on = f" on {_day(applied)}" if applied else ""
+    met = _d(contact.get("on_date"))
+    when = f" on {_day(met)}" if met else ""
+    kind = contact["kind"]
+    if kind == "referral":
+        body = (f"Thanks again for referring me for the {role} position. I applied{on} and haven't heard back yet. "
+                f"Would you be able to check where it stands?")
+    else:
+        opening = {"coffee_chat": f"Thanks again for taking the time to chat{when}.",
+                   "event": f"It was great meeting you{when}."}.get(kind, f"Thanks again for taking the time to talk with me{when}.")
+        ask = "point me to the right person" if kind == "recruiter" else "refer me if that's possible"
+        body = (f"{opening} I applied for the {role} position{on} and haven't heard back yet. Would you be able "
+                f"to check where it stands, or {ask}?")
+    hello = contact["name"].split()[0] if contact["name"].strip() else "[name]"
+    return f"Hi {hello},\n\n{body}\n\nThank you,\n{me or '[Your name]'}"
+
+
 def ghost_advice(app: Dict[str, Any], state: Dict[str, Any], apps: Sequence[Dict[str, Any]], today: date,
-                 answer_days: Sequence[int], me: str = "") -> Dict[str, Any]:
+                 answer_days: Sequence[int], me: str = "",
+                 contacts: Sequence[Dict[str, Any]] = ()) -> Dict[str, Any]:
     """What to do about one ghosted or stalled application: follow up, wait,
     or let it go. Fixed rules over your own data; every date and count is
     worked out here, so the advice is the same each time you look."""
@@ -218,6 +278,8 @@ def ghost_advice(app: Dict[str, Any], state: Dict[str, Any], apps: Sequence[Dict
     talking = [a for a in others if a["status"] in _TALKING]
     answered = [a for a in others if heard_back(a)]
     far = [a for a in [app, *others] if rank(furthest(a)) >= STAGE_RANK["screen"]]
+    known = [c for c in contacts if company_key(c["company"]) == key]
+    person = best_contact(known) if known else None
 
     why = [f"No news for {days} days since {_SINCE[app['status']]}." if mid
            else f"No reply in the {days} days since you applied."]
@@ -240,6 +302,13 @@ def ghost_advice(app: Dict[str, Any], state: Dict[str, Any], apps: Sequence[Dict
                 "Send your recruiter a short thank-you and ask to be kept in mind for next season. "
                 "It keeps the door open.",
                 f"When {company} posts next season's internships, apply early, with a referral if you can get one.",
+            ])
+        if person:
+            why.append(contact_line(person, company))
+            return done("reapply", [
+                "Mark it ghosted.",
+                f"Stay in touch with {_them(person)}, and ask them about a referral when {company} posts next "
+                f"season's internships.",
             ])
         return done("let_go", [
             "Mark it ghosted so it stops counting as open, and put the time into new applications.",
@@ -278,14 +347,28 @@ def ghost_advice(app: Dict[str, Any], state: Dict[str, Any], apps: Sequence[Dict
         why.append("Asking where things stand after an assessment is normal and costs you nothing."
                    if app["status"] == "oa" else
                    "They've already spent time talking to you, so a short check-in is normal at this point.")
-        return done("follow_up", [
+        steps = [
             "Reply to the email that sent the assessment (or a recruiter there): say you're still interested and "
             "ask about next steps." if app["status"] == "oa" else
             "Email your recruiter or interviewer: thank them, say you're still interested, and ask about the timeline.",
             after_note,
-        ], note=_note(app, me))
+        ]
+        if person:
+            steps.insert(1, f"You could also ask {_them(person)} to put in a word.")
+        return done("follow_up", steps, note=_note(app, me))
 
-    # 5. Your own history says answers still arrive this late.
+    # 5. You know someone there: they can check on it or refer you.
+    if person:
+        why.append(contact_line(person, company))
+        if person["note"]:
+            note = " ".join(person["note"].split())
+            why.append(f"Your note: “{note if len(note) <= 80 else note[:77].rstrip() + '…'}”")
+        ask = ("say you haven't heard back and ask if they can check where it stands." if person["kind"] == "referral"
+               else f"say you applied for {app['role']} and ask if they can check on it or refer you.")
+        return done("follow_up", [f"Message {_them(person)}: {ask}", after_note],
+                    note=_contact_note(app, person, me))
+
+    # 6. Your own history says answers still arrive this late.
     if late is not None and days < late:
         later = sum(d > days for d in answer_days)
         until = _d(app["applied_on"]) + timedelta(days=late)
@@ -293,7 +376,7 @@ def ghost_advice(app: Dict[str, Any], state: Dict[str, Any], apps: Sequence[Dict
         return done("wait", [f"Nothing to do yet. Waiting until {_day(until)} costs you nothing.",
                              "If it's still silent then, let it go."], until=until)
 
-    # 6. They've answered you before, so there's a real inbox to nudge.
+    # 7. They've answered you before, so there's a real inbox to nudge.
     if answered:
         why.append(f"{company} has answered you before, about {answered[0]['role']}.")
         return done("follow_up", [
@@ -301,11 +384,12 @@ def ghost_advice(app: Dict[str, Any], state: Dict[str, Any], apps: Sequence[Dict
             after_note,
         ], note=_note(app, me))
 
-    return let_go(f"You haven't talked to anyone at {company}, so there's no one to follow up with.")
+    return let_go(f"You haven't recorded talking to anyone at {company}, so there's no one to follow up with.")
 
 
 def ghost_report(apps: Sequence[Dict[str, Any]], today: date, ghost_days: int = DEFAULT_GHOST_DAYS,
-                 stall_days: int = DEFAULT_STALL_DAYS, me: str = "") -> Dict[str, Any]:
+                 stall_days: int = DEFAULT_STALL_DAYS, me: str = "",
+                 contacts: Sequence[Dict[str, Any]] = ()) -> Dict[str, Any]:
     answer_days = [d for d in (response_days(a) for a in apps) if d is not None]
     order = list(ACTIONS)
     ghosted, stalled, quiet = [], [], []
@@ -315,7 +399,7 @@ def ghost_report(apps: Sequence[Dict[str, Any]], today: date, ghost_days: int = 
             continue
         row = {**summary_row(app), **state}
         if state["kind"] != "quiet":
-            row["advice"] = ghost_advice(app, state, apps, today, answer_days, me)
+            row["advice"] = ghost_advice(app, state, apps, today, answer_days, me, contacts)
         {"ghosted": ghosted, "stalled": stalled, "quiet": quiet}[state["kind"]].append(row)
     for group in (ghosted, stalled):
         group.sort(key=lambda r: (order.index(r["advice"]["action"]), -r["days_silent"]))

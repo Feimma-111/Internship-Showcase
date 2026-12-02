@@ -38,6 +38,17 @@ FORWARD_RANK = STAGE_RANK["oa"]
 OPEN_STAGES = ["applied", "oa", "screen", "interview", "final"]
 
 
+# People you've talked to at a company, outside any one application.
+CONTACT_KINDS = {
+    "coffee_chat": "Coffee chat",
+    "recruiter": "Recruiter",
+    "referral": "Referral",
+    "interviewer": "Interviewer",
+    "event": "Career fair or event",
+    "other": "Other",
+}
+
+
 def is_stage(status: str) -> bool:
     return status in STAGE_RANK
 

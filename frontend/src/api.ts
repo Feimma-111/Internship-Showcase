@@ -52,6 +52,22 @@ export interface GhostReport {
   judged: number; never_answered: number; ghost_rate_pct: number | null; confirmed: number; timing: Timing;
   todo: Record<AdviceAction, number>;
 }
+export type ContactKind = "coffee_chat" | "recruiter" | "referral" | "interviewer" | "event" | "other";
+export const CONTACT_KINDS: Record<ContactKind, string> = {
+  coffee_chat: "Coffee chat", recruiter: "Recruiter", referral: "Referral", interviewer: "Interviewer",
+  event: "Career fair or event", other: "Other",
+};
+/** Someone you've talked to at a company, outside any one application. */
+export interface Contact {
+  id: number; company: string; name: string; kind: ContactKind; kind_label: string; on_date: string | null; note: string;
+}
+
+export interface ChatSummary { id: number; title: string; created_at: string; updated_at: string; messages: number }
+export interface ChatMessage {
+  id: number; role: "user" | "assistant"; content: string; model: string; unverified: string[]; created_at: string;
+}
+export interface Chat { id: number; title: string; messages: ChatMessage[] }
+
 export interface Profile {
   name?: string | null; school?: string | null; degree?: string | null; major?: string | null;
   grad_month?: string | null; gpa?: number | null; needs_sponsorship?: boolean | null; skills?: string[];
@@ -168,6 +184,17 @@ export const api = {
   ghosts: () => get<GhostReport>("/api/ghosts"),
   confirmGhosts: (ids: number[]) => post<{ marked: number }>("/api/ghosts/confirm", { ids }),
 
+  contacts: (company?: string) =>
+    get<Contact[]>(`/api/contacts${company === undefined ? "" : `?company=${encodeURIComponent(company)}`}`),
+  addContact: (body: { company: string; name: string; kind: ContactKind; on_date: string | null; note: string }) =>
+    post<Contact>("/api/contacts", body),
+  deleteContact: (id: number) => request<{ ok: boolean }>("DELETE", `/api/contacts/${id}`),
+
+  chats: () => get<ChatSummary[]>("/api/chats"),
+  chat: (id: number) => get<Chat>(`/api/chats/${id}`),
+  newChat: () => post<Chat>("/api/chats"),
+  deleteChat: (id: number) => request<{ ok: boolean }>("DELETE", `/api/chats/${id}`),
+
   resume: () => get<ResumeInfo>("/api/resume"),
   resumeText: () => get<{ text: string }>("/api/resume/text"),
   uploadResume: (file: File, useAI: boolean) =>
@@ -187,3 +214,45 @@ export const api = {
   saveSettings: (body: Partial<Settings>) => request<Settings>("PUT", "/api/settings", body),
   aiStatus: (fresh = false) => get<AIStatus>(`/api/ai/status${fresh ? "?fresh=true" : ""}`),
 };
+
+/** Ask the AI in a chat. Calls onDelta with each piece of the answer as it's
+ *  written, and resolves with the saved answer and the chat's title. */
+export async function askAI(chatId: number, content: string, onDelta: (text: string) => void,
+  signal?: AbortSignal): Promise<{ message: ChatMessage; title: string }> {
+  let response: Response;
+  try {
+    response = await fetch(`/api/chats/${chatId}/messages`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ content }), signal,
+    });
+  } catch (err) {
+    if ((err as Error).name === "AbortError") throw err;
+    throw new Error("Can't reach the app's server. Is it still running?");
+  }
+  if (!response.ok || !response.body) {
+    let message = `Request failed (${response.status})`;
+    try {
+      const data = await response.json();
+      if (typeof data.detail === "string") message = data.detail;
+    } catch {
+      /* keep the generic message */
+    }
+    throw new Error(message);
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    buffer += decoder.decode(value, { stream: !done });
+    const lines = buffer.split("\n");
+    buffer = done ? "" : lines.pop() ?? "";
+    for (const line of lines) {
+      if (!line.trim()) continue;
+      const event = JSON.parse(line);
+      if (event.error) throw new Error(event.error);
+      if (event.delta) onDelta(event.delta);
+      if (event.done) return { message: event.message, title: event.title };
+    }
+    if (done) throw new Error("The answer was cut off. Try again.");
+  }
+}

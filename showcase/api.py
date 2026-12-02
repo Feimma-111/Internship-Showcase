@@ -11,12 +11,12 @@ from datetime import date, timedelta
 from typing import Any, Dict, Iterator, List, Optional
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import ai, importer, insights, odds, resume
-from .models import LABELS, STATUSES, parse_date
+from . import ai, chat, importer, insights, odds, resume
+from .models import CONTACT_KINDS, LABELS, STATUSES, parse_date
 from .paths import FRONTEND_DIST, database_path
 from .store import Store
 
@@ -320,7 +320,8 @@ def write_brag(store: Store = Depends(get_store)) -> Dict[str, Any]:
 def ghosts(store: Store = Depends(get_store)) -> Dict[str, Any]:
     s = settings_of(store)
     me = str(store.get_profile().get("name") or "").strip()
-    return insights.ghost_report(store.list_applications(), today(), s["ghost_days"], s["stall_days"], me=me)
+    return insights.ghost_report(store.list_applications(), today(), s["ghost_days"], s["stall_days"], me=me,
+                                 contacts=store.list_contacts())
 
 
 class BulkGhostIn(BaseModel):
@@ -337,6 +338,130 @@ def confirm_ghosts(body: BulkGhostIn, store: Store = Depends(get_store)) -> Dict
             store.set_status(app_id, "ghosted", today().isoformat())
             done += 1
     return {"marked": done}
+
+
+# ------------------------------------------------------------------ people you know
+
+class ContactIn(BaseModel):
+    company: str = Field(..., min_length=1, max_length=200)
+    name: str = Field("", max_length=200)
+    kind: str = "other"
+    on_date: Optional[str] = None
+    note: str = Field("", max_length=2000)
+
+
+def _contact_out(contact: Dict[str, Any]) -> Dict[str, Any]:
+    return {**contact, "kind_label": CONTACT_KINDS.get(contact["kind"], "Other")}
+
+
+@app.get("/api/contacts")
+def list_contacts(company: Optional[str] = None, store: Store = Depends(get_store)) -> List[Dict[str, Any]]:
+    """Everyone you've recorded, or just the people at one company (matched
+    loosely, so 'Zillow Group' and 'zillow' differ but 'Zillow, Inc.' doesn't)."""
+    found = store.list_contacts()
+    if company is not None:
+        key = insights.company_key(company)
+        found = [c for c in found if insights.company_key(c["company"]) == key]
+    return [_contact_out(c) for c in found]
+
+
+@app.post("/api/contacts")
+def add_contact(body: ContactIn, store: Store = Depends(get_store)) -> Dict[str, Any]:
+    if body.kind not in CONTACT_KINDS:
+        raise HTTPException(400, "unknown kind of contact")
+    fields = body.model_dump()
+    fields["on_date"] = _iso(body.on_date, "Date")
+    return _contact_out(store.get_contact(store.add_contact(fields)))
+
+
+@app.delete("/api/contacts/{contact_id}")
+def delete_contact(contact_id: int, store: Store = Depends(get_store)) -> Dict[str, bool]:
+    if not store.get_contact(contact_id):
+        raise HTTPException(404, "contact not found")
+    store.delete_contact(contact_id)
+    return {"ok": True}
+
+
+# ------------------------------------------------------------------ Ask AI
+
+class ChatIn(BaseModel):
+    content: str = Field(..., min_length=1, max_length=8000)
+
+
+def _chat_or_404(store: Store, chat_id: int) -> Dict[str, Any]:
+    found = store.get_chat(chat_id)
+    if not found:
+        raise HTTPException(404, "chat not found")
+    return found
+
+
+@app.get("/api/chats")
+def list_chats(store: Store = Depends(get_store)) -> List[Dict[str, Any]]:
+    return store.list_chats()
+
+
+@app.post("/api/chats")
+def new_chat(store: Store = Depends(get_store)) -> Dict[str, Any]:
+    return store.get_chat(store.add_chat())
+
+
+@app.get("/api/chats/{chat_id}")
+def get_chat(chat_id: int, store: Store = Depends(get_store)) -> Dict[str, Any]:
+    return _chat_or_404(store, chat_id)
+
+
+@app.delete("/api/chats/{chat_id}")
+def delete_chat(chat_id: int, store: Store = Depends(get_store)) -> Dict[str, bool]:
+    _chat_or_404(store, chat_id)
+    store.delete_chat(chat_id)
+    return {"ok": True}
+
+
+@app.post("/api/chats/{chat_id}/messages")
+def send_message(chat_id: int, body: ChatIn, store: Store = Depends(get_store)) -> StreamingResponse:
+    """Ask the AI. The answer streams back as lines of JSON: {"delta": text}
+    while it writes, then {"done": true, "message": ...} once it's saved, or
+    {"error": reason}. The question and answer are saved together, only once
+    the answer is complete."""
+    found = _chat_or_404(store, chat_id)
+    question = body.content.strip()
+    if not question:
+        raise HTTPException(400, "Type a question first")
+    try:
+        conn = connection(store)
+    except ai.AIError as exc:
+        raise HTTPException(503, f"The AI is off: {exc}.")
+    day = today()
+    fact_text = chat.facts(store, day, settings_of(store))
+    messages = chat.build_messages(fact_text, found["messages"], question, day)
+    known = "\n".join([fact_text, question, *(m["content"] for m in found["messages"] if m["role"] == "user")])
+    path = database_path()
+
+    def stream() -> Iterator[str]:
+        parts: List[str] = []
+        try:
+            for piece in conn.client.chat_stream(conn.model, messages):
+                parts.append(piece)
+                yield json.dumps({"delta": piece}) + "\n"
+        except ai.AIError as exc:
+            yield json.dumps({"error": f"The AI stopped: {exc}"}) + "\n"
+            return
+        answer = "".join(parts).strip()
+        if not answer:
+            yield json.dumps({"error": "The AI sent back an empty answer. Try again."}) + "\n"
+            return
+        own = Store(path)   # this runs after the request's own connection has closed
+        try:
+            if not own.get_chat(chat_id):
+                yield json.dumps({"error": "That chat was deleted."}) + "\n"
+                return
+            own.add_exchange(chat_id, question, answer, conn.model, chat.unverified(answer, known))
+            saved = own.get_chat(chat_id)
+        finally:
+            own.close()
+        yield json.dumps({"done": True, "title": saved["title"], "message": saved["messages"][-1]}) + "\n"
+
+    return StreamingResponse(stream(), media_type="application/x-ndjson")
 
 
 # ------------------------------------------------------------------ resume + profile
@@ -552,6 +677,7 @@ def delete_odds(analysis_id: int, store: Store = Depends(get_store)) -> Dict[str
 @app.get("/api/meta")
 def meta() -> Dict[str, Any]:
     return {"statuses": [{"key": s, "label": LABELS[s]} for s in STATUSES],
+            "contact_kinds": [{"key": k, "label": v} for k, v in CONTACT_KINDS.items()],
             "selectivity": [{"key": k, "label": v} for k, v in odds.SELECTIVITY.items()]}
 
 

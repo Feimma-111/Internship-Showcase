@@ -3,6 +3,7 @@ import { api, STATUSES, STATUS_LABELS, type Application, type Status } from "../
 import { ago, shortDate, todayISO } from "../format";
 import { go, useAsync } from "../hooks";
 import { ErrorText, Sheet, Spinner, StatusChip, toast } from "./ui";
+import { PeopleAt } from "./People";
 
 /** One application: its details, a status update, and its history. */
 export function AppSheet({ id, onClose, onChange }: { id: number; onClose: () => void; onChange: () => void }) {
@@ -37,6 +38,8 @@ export function AppSheet({ id, onClose, onChange }: { id: number; onClose: () =>
       <StatusForm app={current} onSaved={changed} />
       <div className="divider" />
       <Timeline app={current} onChanged={changed} />
+      <div className="divider" />
+      <PeopleAt company={current.company} onChanged={onChange} />
       <div className="divider" />
       <DetailsForm app={current} onSaved={changed} />
       <div className="divider" />
