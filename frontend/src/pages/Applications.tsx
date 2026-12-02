@@ -48,7 +48,7 @@ export function Applications({ version, changed, params }: PageProps & { params:
       <div className="page-head">
         <div>
           <h1>Applications</h1>
-          <p>Keep applying in Simplify; import its export here whenever you want this page up to date.</p>
+          <p>Track applications here, or keep using Simplify or a spreadsheet and import its CSV whenever you want this page up to date.</p>
         </div>
         <div className="row">
           <button className="btn" onClick={() => setImporting(true)}>Import CSV</button>
@@ -74,7 +74,7 @@ export function Applications({ version, changed, params }: PageProps & { params:
           <div style={{ padding: 20 }}><Spinner label="Loading" /></div>
         ) : !list.length ? (
           <Empty title="No applications yet">
-            <p>Import your Simplify export, or add one by hand.</p>
+            <p>Import a CSV (from Simplify or any spreadsheet), or add one by hand.</p>
             <div className="row">
               <button className="btn primary" onClick={() => setImporting(true)}>Import CSV</button>
               <button className="btn" onClick={() => setAdding(true)}>Add application</button>

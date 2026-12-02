@@ -112,6 +112,7 @@ def now() -> str:
 
 class Store:
     def __init__(self, path: str) -> None:
+        self.path = path
         if path != ":memory:":
             Path(path).parent.mkdir(parents=True, exist_ok=True)
         self.db = sqlite3.connect(path, check_same_thread=False)

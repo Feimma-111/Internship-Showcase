@@ -52,6 +52,21 @@ class ClientTest(unittest.TestCase):
         with self.assertRaises(ai.AIUnavailable):
             ai.OllamaClient("http://pc.invalid:11434").models()
 
+    def test_unreachable_says_where_it_looked(self):
+        ai.forget_status()
+        with self.assertRaises(ai.AIUnavailable) as other:
+            ai.connect("http://gpu-box.invalid:11434", "", False)
+        self.assertIn("can't reach Ollama at gpu-box.invalid.", str(other.exception))
+        ai.forget_status()
+        with mock.patch.object(ai, "LOCAL_URL", "http://127.0.0.1:9"), self.assertRaises(ai.AIUnavailable) as both:
+            ai.connect("http://gpu-box.invalid:11434", "", True)
+        self.assertIn("at gpu-box.invalid or on this computer", str(both.exception))
+        ai.forget_status()
+        with self.assertRaises(ai.AIUnavailable) as here:
+            ai.connect("http://127.0.0.1:9", "", True)
+        self.assertIn("can't reach Ollama on this computer.", str(here.exception))
+        ai.forget_status()
+
     def test_connect_prefers_configured_model(self):
         with FakeOllama(models=["llama3:latest", "qwen3:14b", "nomic-embed-text"]) as fake:
             conn = ai.connect(fake.url, "qwen3:14b", False)
@@ -99,7 +114,7 @@ class ClientTest(unittest.TestCase):
 
 
 class ApiWithAITest(unittest.TestCase):
-    """The API's AI features end to end, with the fake server as 'your PC'."""
+    """The API's AI features end to end, with the fake server as the configured Ollama."""
 
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()

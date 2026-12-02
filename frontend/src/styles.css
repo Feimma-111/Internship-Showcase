@@ -162,6 +162,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
   border: none; cursor: pointer;
 }
 .ai-pill:hover { background: var(--fill-strong); }
+.ai-pill-text { max-width: 200px; overflow: hidden; text-overflow: ellipsis; }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: none; }
 .dot.on { background: var(--good); }
 .dot.fallback { background: var(--warn); }

@@ -55,7 +55,7 @@ export function ImportSheet({ onClose, onDone }: { onClose: () => void; onDone: 
   return (
     <Sheet
       title="Import applications"
-      subtitle="From Simplify: open your Job Tracker, choose Export CSV, then pick that file here. Importing a newer export later updates what changed."
+      subtitle="Pick a CSV with a company and a role column. From Simplify: open your Job Tracker and choose Export CSV. Importing a newer export later updates what changed."
       onClose={onClose}
       wide
     >

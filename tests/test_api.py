@@ -29,6 +29,9 @@ class ApiTest(unittest.TestCase):
         status = self.client.get("/api/ai/status").json()
         self.assertFalse(status["on"])
 
+    def test_settings_show_where_the_data_is(self):
+        self.assertEqual(self.client.get("/api/settings").json()["data_file"], os.environ["SHOWCASE_DB"])
+
     def test_applications_flow(self):
         c = self.client
         created = c.post("/api/applications", json={"company": "Globex", "role": "SWE Intern",

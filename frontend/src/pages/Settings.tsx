@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { PageProps } from "../App";
 import { api, type Settings as SettingsData } from "../api";
 import { ErrorText, Spinner, toast } from "../components/ui";
+import { aiPlace } from "../format";
 import { applyTheme, useAsync } from "../hooks";
 
 export function Settings({ ai, refreshAI, changed }: PageProps) {
@@ -46,14 +47,14 @@ export function Settings({ ai, refreshAI, changed }: PageProps) {
         <div className={`banner ${ai?.on ? (ai.fallback ? "warn" : "") : "bad"}`}>
           {ai?.on
             ? ai.fallback
-              ? `Your PC isn't answering, so ${ai.model} on this Mac is being used.`
+              ? `The AI at ${aiPlace(ai.configured_url)} isn't answering, so ${ai.model} on this computer is being used.`
               : `Connected to ${ai.model} at ${ai.url}.`
             : `Not connected: ${ai?.reason ?? "checking…"}`}
         </div>
         <AddressField value={s.ai_url} onSave={(ai_url) => save({ ai_url }, ai_url ? "AI address saved" : "AI turned off")} />
-        <label className="row small" style={{ gap: 8 }}>
+        <label className="row small" style={{ gap: 8, flexWrap: "nowrap", alignItems: "flex-start" }}>
           <input type="checkbox" checked={s.ai_fallback} onChange={(e) => save({ ai_fallback: e.target.checked })} />
-          When the PC is off, use Ollama on this Mac if it has one
+          <span>If that address doesn't answer, use Ollama on this computer if it's installed</span>
         </label>
         <label className="lbl" style={{ maxWidth: 360 }}>
           Model
@@ -68,9 +69,10 @@ export function Settings({ ai, refreshAI, changed }: PageProps) {
           {testing && <Spinner label="Checking" />}
         </div>
         <p className="hint">
-          On the PC: run <code>ollama pull qwen3:14b</code>, set <code>OLLAMA_HOST</code> to its Tailscale address
-          (<code>tailscale ip -4</code>), and restart Ollama. Then enter <code>http://100.x.y.z:11434</code> above.
-          The same setup as Finance Tracker works here.
+          Ollama on this computer is <code>http://127.0.0.1:11434</code>. To use another machine you own, such as a
+          desktop with a GPU: run <code>ollama pull qwen3:14b</code> there, set <code>OLLAMA_HOST</code> to an address
+          this computer can reach (its home-network or Tailscale address), restart Ollama, and enter{" "}
+          <code>http://that-address:11434</code> above.
         </p>
       </section>
 
@@ -99,7 +101,7 @@ export function Settings({ ai, refreshAI, changed }: PageProps) {
       <section className="card stack">
         <h2>Your data</h2>
         <p className="small">
-          Stored in one file on this Mac: <code>~/Library/Application Support/Internship Showcase/showcase.db</code>.
+          Stored in one file on this computer: <code>{s.data_file}</code>.
           It's outside the project folder, so deleting or re-cloning the project can't touch it.
         </p>
       </section>
@@ -113,8 +115,8 @@ function AddressField({ value, onSave }: { value: string; onSave: (v: string) =>
   return (
     <form className="row" style={{ flexWrap: "nowrap", maxWidth: 560 }} onSubmit={(e) => { e.preventDefault(); onSave(draft.trim()); }}>
       <label className="lbl" style={{ flex: 1 }}>
-        Ollama address (your PC)
-        <input className="field" value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="http://100.x.y.z:11434" />
+        Ollama address
+        <input className="field" value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="http://127.0.0.1:11434" />
       </label>
       <button className="btn" style={{ alignSelf: "flex-end" }} disabled={draft.trim() === value}>Save</button>
     </form>

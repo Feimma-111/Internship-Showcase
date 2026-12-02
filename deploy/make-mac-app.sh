@@ -3,7 +3,7 @@
 # rising-line icon that you open like any other (double-click it, keep it in the
 # Dock, or add it to Login Items) instead of running Internship Showcase.command.
 # What the app does is in deploy/mac-app.applescript; its icon is
-# deploy/mac-icon.svg. Same recipe as Finance Tracker's app.
+# deploy/mac-icon.svg.
 #
 #   deploy/make-mac-app.sh                 # build it
 #   PORT=8101 deploy/make-mac-app.sh       # a server on another port

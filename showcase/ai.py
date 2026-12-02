@@ -13,8 +13,10 @@ answers are checked against the source text before they're used. Chat
 answers can't be filtered the same way, so numbers in them that aren't in
 your data are pointed out instead.
 
-Your AI usually lives on your PC (reached over Tailscale). When it's off, the
-app can fall back to Ollama on this computer, if it has one.
+Ollama can run on this computer, or on another machine you own (a desktop
+with a GPU, say, reached over your home network or Tailscale). When that
+machine doesn't answer, the app can fall back to Ollama on this computer, if
+it has one.
 """
 
 from __future__ import annotations
@@ -36,17 +38,17 @@ class AIError(Exception):
 
 
 class AIUnavailable(AIError):
-    """Ollama couldn't be reached (the PC is off, or the address is wrong)."""
+    """Ollama couldn't be reached (its machine is off, or the address is wrong)."""
 
 
 def normalize_url(url: str) -> str:
-    """Validate an Ollama address like 'http://100.101.102.103:11434'."""
+    """Validate an Ollama address like 'http://192.168.1.20:11434'."""
     url = url.strip().rstrip("/")
     if url and "://" not in url:
         url = "http://" + url
     parsed = urllib.parse.urlparse(url)
     if parsed.scheme not in ("http", "https") or not parsed.hostname:
-        raise ValueError("enter an address like http://100.101.102.103:11434")
+        raise ValueError("enter an address like http://127.0.0.1:11434 or http://192.168.1.20:11434")
     if parsed.port is None:
         url += ":11434"  # Ollama's default port
     return url
@@ -54,6 +56,11 @@ def normalize_url(url: str) -> str:
 
 def is_local(url: str) -> bool:
     return urllib.parse.urlparse(url).hostname in ("127.0.0.1", "localhost", "::1")
+
+
+def where(url: str) -> str:
+    """'on this computer' for a local address, otherwise 'at <host>'."""
+    return "on this computer" if is_local(url) else f"at {urllib.parse.urlparse(url).hostname}"
 
 
 class OllamaClient:
@@ -172,7 +179,7 @@ class Connection:
     client: OllamaClient
     model: str
     url: str
-    fallback: bool  # True when the PC was off and this computer's Ollama answered
+    fallback: bool  # True when the configured machine was off and this computer's Ollama answered
 
 
 _status_cache: Dict[Tuple[str, bool], Tuple[float, Any]] = {}
@@ -182,7 +189,7 @@ STATUS_TTL = 20.0
 def connect(url: str, model: str, use_local_fallback: bool, *, fresh: bool = False) -> Connection:
     """Reach the configured Ollama, or this computer's when that one is off.
     Raises AIUnavailable with a readable reason. Results are cached briefly so
-    a switched-off PC costs one 3-second wait, not one per request."""
+    a switched-off machine costs one 3-second wait, not one per request."""
     key = (url, use_local_fallback)
     cached = _status_cache.get(key)
     if cached and not fresh and time.monotonic() - cached[0] < STATUS_TTL:
@@ -210,8 +217,8 @@ def _probe(url: str, use_local_fallback: bool) -> Any:
             return (target, OllamaClient(target).models())
         except AIError:
             continue
-    where = "your PC" + (" or this computer" if len(targets) > 1 else "")
-    return AIUnavailable(f"can't reach the AI on {where}. Is Ollama running?")
+    tried = where(targets[0]) + (" or on this computer" if len(targets) > 1 else "")
+    return AIUnavailable(f"can't reach Ollama {tried}. Is it running?")
 
 
 def forget_status() -> None:

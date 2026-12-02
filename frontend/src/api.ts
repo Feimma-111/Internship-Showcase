@@ -110,6 +110,7 @@ export interface AnalysisRow {
 export interface Settings {
   ai_url: string; ai_model: string; ai_fallback: boolean; ghost_days: number; stall_days: number;
   theme: "system" | "light" | "dark";
+  readonly data_file?: string;
 }
 export interface AIStatus {
   on: boolean; reason?: string; url?: string; model?: string; models?: string[]; fallback?: boolean; configured_url: string;

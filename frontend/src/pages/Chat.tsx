@@ -3,7 +3,7 @@ import type { PageProps } from "../App";
 import { api, askAI, type ChatMessage } from "../api";
 import { Markdown } from "../components/Markdown";
 import { copyText, ErrorText, Spinner, toast } from "../components/ui";
-import { shortDate } from "../format";
+import { aiPlace, shortDate } from "../format";
 import { go, useAsync } from "../hooks";
 
 const SUGGESTIONS = [
@@ -111,7 +111,9 @@ export function Chat({ ai, changed }: PageProps) {
   };
 
   const chats = (list.data ?? []).filter((c) => c.messages > 0);
-  const where = ai?.on ? (ai.fallback ? "this Mac, since your PC is off" : ai.url?.includes("127.0.0.1") ? "this Mac" : "your PC") : "";
+  const where = ai?.on
+    ? ai.fallback ? `this computer, since ${aiPlace(ai.configured_url)} isn't answering` : aiPlace(ai.url)
+    : "";
   const empty = !messages.length && !pending;
 
   return (

@@ -104,7 +104,7 @@ function Welcome({ saved }: { saved: number }) {
           {saved > 0 && ` You have ${plural(saved, "saved posting")} but haven't marked any as applied yet.`}
         </p>
         <div className="row" style={{ marginTop: 16 }}>
-          <button className="btn primary" onClick={() => go("applications", { import: 1 })}>Import from Simplify</button>
+          <button className="btn primary" onClick={() => go("applications", { import: 1 })}>Import a CSV</button>
           <button className="btn" onClick={() => go("applications", { add: 1 })}>Add one by hand</button>
           <button className="btn ghost" onClick={() => go("resume")}>Upload your resume</button>
         </div>

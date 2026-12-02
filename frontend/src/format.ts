@@ -42,5 +42,19 @@ export function ago(iso: string | null | undefined): string {
   return `${Math.round(days / 30)} months ago`;
 }
 
+/** Where an Ollama address points, in words: "this computer", or the other machine's name or address.
+ *  ``short`` keeps just the first part of a long host name ("gpu-box" for gpu-box.tailnet.ts.net). */
+export function aiPlace(url: string | null | undefined, { short = false } = {}): string {
+  if (!url) return "";
+  try {
+    const host = new URL(url).hostname.replace(/^\[|\]$/g, "");
+    if (["127.0.0.1", "localhost", "::1"].includes(host)) return "this computer";
+    const isAddress = /^[\d.]+$/.test(host) || host.includes(":");
+    return short && !isAddress ? host.split(".")[0] : host;
+  } catch {
+    return url;
+  }
+}
+
 export const pct = (n: number, of: number) => (of ? Math.round((100 * n) / of) : 0);
 export const plural = (n: number, word: string, many = word + "s") => `${n} ${n === 1 ? word : many}`;

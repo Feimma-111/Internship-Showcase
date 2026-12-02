@@ -50,6 +50,7 @@ def settings_of(store: Store) -> Dict[str, Any]:
         "ghost_days": int(raw["ghost_days"]),
         "stall_days": int(raw["stall_days"]),
         "theme": raw["theme"],
+        "data_file": store.path,   # shown on the Settings page; can't be changed from the app
     }
 
 

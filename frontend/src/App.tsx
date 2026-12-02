@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, type AIStatus } from "./api";
 import { ToastHost } from "./components/ui";
+import { aiPlace } from "./format";
 import { applyTheme, go, useAsync, useRoute } from "./hooks";
 import { Applications } from "./pages/Applications";
 import { Chat } from "./pages/Chat";
@@ -43,7 +44,7 @@ export default function App() {
     if (settings.data) applyTheme(settings.data.theme);
   }, [settings.data]);
 
-  // Check the AI again every couple of minutes, so turning the PC on shows up.
+  // Check the AI again every couple of minutes, so a machine that's switched back on shows up.
   useEffect(() => {
     const timer = window.setInterval(refreshAI, 120_000);
     return () => window.clearInterval(timer);
@@ -105,10 +106,13 @@ function AIPill({ status, loading }: { status: AIStatus | undefined; loading: bo
   let dot = "";
   let title = "";
   if (status?.on) {
-    const where = status.fallback ? "Mac · PC off" : status.url?.includes("127.0.0.1") ? "this Mac" : "your PC";
+    // Kept short so the menu has room: the tooltip says the rest.
+    const where = status.fallback ? "fallback" : aiPlace(status.url, { short: true });
     text = `${status.model?.replace(/:latest$/, "")} · ${where}`;
     dot = status.fallback ? "fallback" : "on";
-    title = `Local AI at ${status.url}`;
+    title = status.fallback
+      ? `${aiPlace(status.configured_url)} isn't answering, so Ollama on this computer is being used`
+      : `Local AI at ${status.url}`;
   } else if (status && !loading) {
     text = "AI off";
     title = status.reason ?? "";
@@ -116,7 +120,7 @@ function AIPill({ status, loading }: { status: AIStatus | undefined; loading: bo
   return (
     <button className="ai-pill" title={title} onClick={() => go("settings")}>
       <span className={`dot ${dot}`} />
-      {text}
+      <span className="ai-pill-text">{text}</span>
     </button>
   );
 }
