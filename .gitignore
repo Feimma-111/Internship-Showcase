@@ -12,3 +12,6 @@ frontend/dist/
 *.tsbuildinfo
 
 .DS_Store
+
+# The Mac app, built on this Mac by deploy/make-mac-app.sh (it has this folder's path inside)
+Internship Showcase.app/

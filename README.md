@@ -130,9 +130,28 @@ the company knows the real odds.
 
 ## Run it
 
-Double-click **Internship Showcase.command** in Finder. It starts the server
-at http://127.0.0.1:8100 (Finance Tracker keeps 8000) and opens your browser.
-Close the Terminal window to stop it.
+The easiest way is the Mac app, built the same way as Finance Tracker's. Build it
+once from the project folder:
+
+```bash
+deploy/make-mac-app.sh
+```
+
+That makes **Internship Showcase.app** (with the rising-line icon) next to this
+README. Open it like any app: it starts the server at http://127.0.0.1:8100
+(Finance Tracker keeps 8000) if it isn't running, opens the page in your
+browser, and stays in the Dock. Click the Dock icon to reopen the page, and quit
+it (⌘Q) to stop the server. The server's output goes to
+`~/Library/Logs/Internship Showcase.log`. The first time, macOS may ask whether
+it can use your Documents folder (the project is there): allow it. Drag the app
+to the Dock to keep it there. Rebuild it if you move the project folder. It's
+made with tools that come with macOS (`deploy/mac-app.applescript` is what it
+does, `deploy/mac-icon.svg` its icon). It isn't in git, because it has this
+folder's path inside.
+
+Or double-click **Internship Showcase.command** in Finder, or type `showcase` in
+Terminal. Either one starts the server in a Terminal window and opens your
+browser; close the window to stop it.
 
 One-time setup, from the project folder (Python 3.15, like Finance Tracker):
 
@@ -209,5 +228,6 @@ frontend/src/
   pages/                  Showcase, Applications, Ghosted, Odds, Ask AI, Resume, Settings
   components/             application panel, people you know, CSV import, Markdown, shared UI
 tests/
+deploy/                   the Mac app: build script, what it does, its icon
 docs/screenshots/         README images (light and dark), from made-up demo data
 ```
