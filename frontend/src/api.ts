@@ -23,10 +23,13 @@ export interface Application {
   id: number; company: string; role: string; location: string; url: string; status: Status; status_label: string;
   applied_on: string | null; notes: string; source: string; snoozed_until: string | null; followed_up_on: string | null;
   events: AppEvent[]; furthest: Status; furthest_label: string; last_activity: string | null; ghost: Ghost | null; family: string;
+  links: Links;
 }
+/** Where an application's saved link leads: its page on Simplify, and the company's posting. */
+export interface Links { simplify: string | null; posting: string | null }
 export interface Row {
   id: number; company: string; role: string; status: Status; applied_on: string | null; furthest: Status;
-  furthest_label: string; reached_on: string | null; family: string;
+  furthest_label: string; reached_on: string | null; family: string; links: Links;
 }
 export type AdviceAction = "follow_up" | "wait" | "reapply" | "let_go";
 /** What to do about one ghosted or stalled application (rules in insights.ghost_advice). */
@@ -109,7 +112,7 @@ export interface AnalysisRow {
 }
 export interface Settings {
   ai_url: string; ai_model: string; ai_fallback: boolean; ghost_days: number; stall_days: number;
-  theme: "system" | "light" | "dark";
+  theme: "system" | "light" | "dark"; simplify_auto: boolean; simplify_folder: string;
   readonly data_file?: string;
 }
 export interface AIStatus {
@@ -126,6 +129,15 @@ export interface ImportPreview {
   problems: number; missing_dates: number;
 }
 export interface ImportResult { added: number; updated: number; unchanged: number; skipped: string[]; changes: string[] }
+/** Simplify exports found in a folder (usually Downloads) and imported by themselves. */
+export interface SimplifyStatus {
+  enabled: boolean; folder: string; imported: boolean; found: string | null; error: string | null;
+  last: { file: string; saved_at: string; imported_at: string; result: ImportResult } | null;
+}
+export interface Reminder {
+  key: string; id: number; company: string; role: string; action: AdviceAction; label: string; why: string; links: Links;
+}
+export interface Posting { text: string; title: string; company: string; url: string; source: string }
 
 async function request<T>(method: string, path: string, body?: unknown, raw?: Blob): Promise<T> {
   const init: RequestInit = { method };
@@ -212,6 +224,11 @@ export const api = {
   deleteOdds: (id: number) => request<{ ok: boolean }>("DELETE", `/api/odds/${id}`),
 
   settings: () => get<Settings>("/api/settings"),
+  simplify: () => get<SimplifyStatus>("/api/simplify"),
+  simplifySync: (force = false) => post<SimplifyStatus>(`/api/simplify/sync${force ? "?force=true" : ""}`),
+  reminders: () => get<{ items: Reminder[]; total: number }>("/api/reminders"),
+  remindersSeen: (keys: string[]) => post<{ seen: number }>("/api/reminders/seen", { keys }),
+  fetchPosting: (url: string) => post<Posting>("/api/odds/fetch", { url }),
   saveSettings: (body: Partial<Settings>) => request<Settings>("PUT", "/api/settings", body),
   aiStatus: (fresh = false) => get<AIStatus>(`/api/ai/status${fresh ? "?fresh=true" : ""}`),
 };

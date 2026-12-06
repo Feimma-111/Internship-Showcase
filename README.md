@@ -8,7 +8,10 @@ applications and:
 - **gives each posting an honest read** on whether you have a real shot, and
   explains why;
 - **spots applications that have gone silent** and tells you what to do about
-  each one: follow up, wait, or let it go;
+  each one: follow up, wait, or let it go, with a reminder when you next open
+  the app;
+- **keeps up with [Simplify](https://simplify.jobs)** by importing each export
+  you save, with no extra steps;
 - **lets you chat with an AI that knows your search,** to plan your next
   steps or draft a message.
 
@@ -150,6 +153,15 @@ sponsorship.
   can correct its guesses before importing.
 - **Re-import safely.** Importing a newer export never creates duplicates and
   never undoes progress you recorded in the app.
+- **Simplify exports import themselves.** In Simplify's Job Tracker, choose
+  *Export CSV*. The app watches your Downloads folder, and imports the newest
+  export (a file named like `Simplify_Tracked_Jobs_2026-12-01.csv`) when it
+  opens and every minute while it's open. You can turn this off or watch a
+  different folder in Settings. On a Mac, the first time, macOS may ask
+  whether the app can read your Downloads folder: allow it.
+- **Open in Simplify.** Applications imported from Simplify get two buttons:
+  **Open in Simplify** for the job's page on Simplify, and **Open posting** for
+  the company's own page.
 - **Track each one.** Open an application to see:
   - its status history (applied → online assessment → screen → interview →
     final round → offer);
@@ -177,7 +189,13 @@ cover letter. **Print / save as PDF** gives you a clean one-page version.
 
 ### Odds check
 
-Paste a job posting. The app reads it and shows:
+Paste a link to the posting and press **Get posting**, or paste the posting
+itself. Links work from Simplify, Greenhouse, Lever, Ashby and most careers
+pages. Workday and some other sites build their pages in the browser, so for
+those, paste the description. Starting a check from an application with a
+saved link fills in the posting by itself.
+
+The app reads the posting and shows:
 
 - a verdict: Strong shot, Competitive, Reach or Long shot;
 - any hard requirements you might miss;
@@ -219,6 +237,19 @@ On each card you can:
   <img alt="The Ghosted page: how many applications look ghosted, the share never answered, the typical reply time, a count of what to do (follow up, reapply next season, let go), and a card for each ghosted company with its advice, the reasons, next steps and buttons" src="docs/screenshots/ghosted-light.png">
 </picture>
 
+### Reminders when you open the app
+
+You might only check the app once in a while, so when you open it, a pop-up
+lists what you haven't seen yet:
+
+- an export it just imported from Simplify, and what changed;
+- applications to follow up on;
+- ones it's time to let go, or reapply to next season.
+
+**Got it** hides those until the advice changes, for example when a follow-up
+goes unanswered for 10 days. **Remind me next time** leaves them for your next
+visit.
+
 ### Ask AI
 
 A chat with your model that already knows your search. Try questions like:
@@ -234,6 +265,7 @@ title, so check names before you send anything it drafts.
 ### Settings
 
 - the AI's address and model;
+- whether to import Simplify exports by themselves, and from which folder;
 - how many days of silence count as ghosted (30 by default) or stalled (21
   by default, for applications past the first stage);
 - light or dark mode.
@@ -410,6 +442,50 @@ added by a short list of migrations. So an older database upgrades itself.
    Ones it already has only ever move forward (Applied → Interview) or close
    (→ Rejected), so an older export can't undo newer progress.
 
+Links that aren't web addresses (Simplify writes "N/A" for jobs without one)
+are left out.
+
+**Importing Simplify exports by themselves.** The website calls
+`POST /api/simplify/sync` when it opens, every minute while it's open, and
+when you switch back to its window. The server then works like this:
+
+1. `importer.newest_export` finds the most recently saved `Simplify*.csv` in
+   the watched folder.
+2. If the file's name, time and size don't match the last import, the server
+   imports it with the guessed columns.
+3. It records what it imported, so the same file is never imported twice.
+
+There's no background process, so nothing happens while the app is closed.
+
+### Reminders
+
+`GET /api/reminders` takes the Ghosted advice and keeps the applications
+whose advice is to follow up, let go, or reapply. Each reminder's key is the
+application plus that advice, such as `42:follow_up`. When you press **Got
+it**, those keys are saved as seen, so the pop-up stays quiet until the advice
+for an application changes. The saved list drops keys that are no longer due,
+so it doesn't grow forever.
+
+### Reading a posting from its link
+
+`postings.fetch` gets the posting's text in the most reliable way available
+for each site:
+
+| Site | How it's read |
+|---|---|
+| Greenhouse, including company careers pages with `?gh_jid=` | Greenhouse's public job API |
+| Lever | Lever's public postings API |
+| Ashby | Ashby's public job board API |
+| Workday | Workday's job API, which often refuses apps. Then the app asks you to paste. |
+| Simplify | its links redirect to the company's posting, which is read as above |
+| Any other page | the schema.org `JobPosting` data many job pages include for search engines, otherwise the page's visible text, without menus, headers, footers and scripts |
+
+The fetcher only reads public addresses. It refuses this computer and
+private network addresses, including after a redirect, caps the download at
+10 MB, and explains failures in words, such as "that posting is gone" or
+"paste the description instead". What it reads is only used to fill in the
+form, and you can check and edit it before running the check.
+
 ### Resumes
 
 `resume.py` gets the text out of the file:
@@ -457,12 +533,13 @@ documents them at http://127.0.0.1:8100/docs.
 | Area | Endpoints |
 |---|---|
 | Applications | `GET/POST /api/applications`, `GET/PATCH/DELETE /api/applications/{id}`, `POST …/status`, `…/snooze`, `…/followed-up` |
-| Import | `POST /api/import/preview`, `POST /api/import/commit` |
+| Import | `POST /api/import/preview`, `POST /api/import/commit`, `GET /api/simplify`, `POST /api/simplify/sync` |
+| Reminders | `GET /api/reminders`, `POST /api/reminders/seen` |
 | Showcase | `GET /api/overview`, `POST /api/brag` |
 | Ghosted | `GET /api/ghosts`, `POST /api/ghosts/confirm` |
 | People | `GET/POST /api/contacts`, `DELETE /api/contacts/{id}` |
 | Resume | `GET/POST/DELETE /api/resume`, `GET /api/resume/text`, `PUT /api/profile` |
-| Odds | `GET/POST /api/odds`, `GET/DELETE /api/odds/{id}`, `POST …/rescore`, `POST …/summary` |
+| Odds | `GET/POST /api/odds`, `POST /api/odds/fetch` (posting from a link), `GET/DELETE /api/odds/{id}`, `POST …/rescore`, `POST …/summary` |
 | Ask AI | `GET/POST /api/chats`, `GET/DELETE /api/chats/{id}`, `POST /api/chats/{id}/messages` (streamed) |
 | Settings | `GET/PUT /api/settings`, `GET /api/ai/status`, `GET /api/meta` |
 
@@ -479,14 +556,16 @@ showcase/
   skills.py               ~150 skills, their aliases, and the skills each implies
   odds.py                 posting requirements, hard requirements, fit score, verdict
   insights.py             showcase numbers, funnel, ghost detection, reply timing, advice
-  importer.py             CSV import (Simplify or any spreadsheet)
+  importer.py             CSV import (Simplify or any spreadsheet), finding new Simplify exports
+  postings.py             a posting's text from its link; Simplify links
   ai.py                   Ollama client, fallback, prompts, number checks, streaming
   chat.py                 Ask AI: the facts the model gets, conversation history
 frontend/src/
   App.tsx                 the page shell, menu and AI status
   api.ts                  typed client for the API
   pages/                  Showcase, Applications, Ghosted, Odds, Ask AI, Resume, Settings
-  components/             application panel, CSV import, people you know, Markdown, shared UI
+  components/             application panel, CSV import, people you know, the pop-up when
+                          you open the app (WhileAway.tsx), Markdown, shared UI
 deploy/                   the optional Mac app: build script, what it does, its icon
 tests/                    unit and API tests, with a fake Ollama server
 docs/screenshots/         the images in this README
@@ -498,7 +577,7 @@ docs/screenshots/         the images in this README
 .venv/bin/python -m unittest discover -s tests -t .
 ```
 
-There are 123 tests. They use a made-up student's resume, job posting and
+There are 146 tests. They use a made-up student's resume, job posting and
 Simplify-style CSV (`tests/support.py`), and a fake Ollama server
 (`tests/fake_ollama.py`) that answers like the real one, streaming included.
 They never touch your own data.
@@ -510,4 +589,5 @@ They never touch your own data.
 | `test_ai.py` | request format, the retry for older models, the fallback, the connection cache, and that invented skills, highlights and numbers are dropped |
 | `test_advice.py` | the advice for each silent application, the follow-up message, matching company names, the people you know, upgrading an older database |
 | `test_chat.py` | the facts the chat gets, trimming the conversation, the number check, streaming and saving answers, an answer cut off partway |
+| `test_simplify.py` | Simplify links, importing new exports from a folder, reminders, reading postings from a link (served by a local test server), and refusing private addresses |
 | `test_api.py` | the whole API end to end with the AI off |

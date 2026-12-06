@@ -7,7 +7,8 @@ from __future__ import annotations
 
 import hashlib
 import json
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
+from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
@@ -15,7 +16,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import ai, chat, importer, insights, odds, resume
+from . import ai, chat, importer, insights, odds, postings, resume
 from .models import CONTACT_KINDS, LABELS, STATUSES, parse_date
 from .paths import FRONTEND_DIST, database_path
 from .store import Store
@@ -38,7 +39,7 @@ def today() -> date:
 # ------------------------------------------------------------------ settings
 
 DEFAULTS = {"ai_url": ai.LOCAL_URL, "ai_model": "", "ai_fallback": "1", "ghost_days": "30", "stall_days": "21",
-            "theme": "system"}
+            "theme": "system", "simplify_auto": "1", "simplify_folder": ""}
 
 
 def settings_of(store: Store) -> Dict[str, Any]:
@@ -50,6 +51,8 @@ def settings_of(store: Store) -> Dict[str, Any]:
         "ghost_days": int(raw["ghost_days"]),
         "stall_days": int(raw["stall_days"]),
         "theme": raw["theme"],
+        "simplify_auto": raw["simplify_auto"] == "1",
+        "simplify_folder": raw["simplify_folder"] or str(importer.default_folder()),
         "data_file": store.path,   # shown on the Settings page; can't be changed from the app
     }
 
@@ -61,6 +64,8 @@ class SettingsIn(BaseModel):
     ghost_days: Optional[int] = Field(None, ge=7, le=180)
     stall_days: Optional[int] = Field(None, ge=7, le=120)
     theme: Optional[str] = Field(None, pattern="^(system|light|dark)$")
+    simplify_auto: Optional[bool] = None
+    simplify_folder: Optional[str] = Field(None, max_length=1000, description="'' means your Downloads folder")
 
 
 @app.get("/api/settings")
@@ -81,6 +86,13 @@ def put_settings(body: SettingsIn, store: Store = Depends(get_store)) -> Dict[st
     if body.ai_fallback is not None:
         store.set_setting("ai_fallback", "1" if body.ai_fallback else "0")
         ai.forget_status()
+    if body.simplify_auto is not None:
+        store.set_setting("simplify_auto", "1" if body.simplify_auto else "0")
+    if body.simplify_folder is not None:
+        folder = body.simplify_folder.strip()
+        if folder and not Path(folder).expanduser().is_dir():
+            raise HTTPException(400, f"there's no folder at {folder}")
+        store.set_setting("simplify_folder", str(Path(folder).expanduser()) if folder else "")
     for key in ("ghost_days", "stall_days", "theme"):
         value = getattr(body, key)
         if value is not None:
@@ -124,6 +136,7 @@ def enrich(app_row: Dict[str, Any], s: Dict[str, Any], day: date) -> Dict[str, A
         "last_activity": insights.last_activity(app_row),
         "ghost": insights.ghost_state(app_row, day, s["ghost_days"], s["stall_days"]),
         "family": insights.role_family(app_row["role"]),
+        "links": postings.simplify_links(app_row.get("url") or ""),
     }
 
 
@@ -264,6 +277,115 @@ def import_commit(body: ImportIn, store: Store = Depends(get_store)) -> Dict[str
         return importer.commit(store, body.text, body.mapping, today())
     except ValueError as exc:
         raise HTTPException(400, str(exc))
+
+
+# ------------------------------------------------------------------ Simplify exports, imported by themselves
+
+def _simplify_status(store: Store) -> Dict[str, Any]:
+    s = settings_of(store)
+    return {"enabled": s["simplify_auto"], "folder": s["simplify_folder"],
+            "last": store.get_json("simplify:last"), "imported": False, "found": None, "error": None}
+
+
+@app.get("/api/simplify")
+def simplify_status(store: Store = Depends(get_store)) -> Dict[str, Any]:
+    status = _simplify_status(store)
+    try:
+        newest = importer.newest_export(Path(status["folder"]))
+        status["found"] = newest.name if newest else None
+    except OSError as exc:
+        status["error"] = _folder_problem(status["folder"], exc)
+    return status
+
+
+def _folder_problem(folder: str, exc: OSError) -> str:
+    if isinstance(exc, PermissionError):
+        return (f"this app isn't allowed to read {folder}. On a Mac, allow it in System Settings → "
+                "Privacy & Security → Files and Folders")
+    if isinstance(exc, FileNotFoundError):
+        return f"there's no folder at {folder}"
+    return f"couldn't read {folder} ({exc})"
+
+
+@app.post("/api/simplify/sync")
+def simplify_sync(force: bool = False, store: Store = Depends(get_store)) -> Dict[str, Any]:
+    """Import the newest Simplify export in the watched folder, if it hasn't
+    been imported yet. The website calls this when it opens and every minute
+    while it's open; ``force`` imports even an export that was imported
+    before (or with automatic importing off)."""
+    status = _simplify_status(store)
+    if not status["enabled"] and not force:
+        return status
+    try:
+        newest = importer.newest_export(Path(status["folder"]))
+        if not newest:
+            return status
+        status["found"] = newest.name
+        mark = importer.fingerprint(newest)
+        if not force and (status["last"] or {}).get("fingerprint") == mark:
+            return status
+        text = newest.read_text(encoding="utf-8-sig", errors="replace")
+    except OSError as exc:
+        status["error"] = _folder_problem(status["folder"], exc)
+        return status
+    try:
+        rows = importer.read_csv(text)
+        mapping = importer.guess_mapping(rows[0])
+        if mapping.get("company") is None or mapping.get("role") is None:
+            raise ValueError("it has no company or role column")
+        result = importer.commit(store, text, mapping, today())
+    except ValueError as exc:
+        status["error"] = f"couldn't import {newest.name}: {exc}"
+        return status
+    status["last"] = {
+        "fingerprint": mark, "file": newest.name,
+        "saved_at": datetime.fromtimestamp(newest.stat().st_mtime).isoformat(timespec="minutes"),
+        "imported_at": datetime.now().isoformat(timespec="minutes"),
+        "result": result,
+    }
+    store.set_json("simplify:last", status["last"])
+    status["imported"] = True
+    return status
+
+
+# ------------------------------------------------------------------ reminders: what's due, shown when you open the app
+
+REMIND = ("follow_up", "let_go", "reapply")
+
+
+def _reminders(store: Store) -> List[Dict[str, Any]]:
+    report = ghosts(store)
+    out = []
+    for row in report["ghosted"] + report["stalled"]:
+        advice = row.get("advice") or {}
+        if advice.get("action") in REMIND:
+            out.append({"key": f"{row['id']}:{advice['action']}", "id": row["id"], "company": row["company"],
+                        "role": row["role"], "action": advice["action"], "label": advice["label"],
+                        "why": (advice.get("why") or [""])[0], "links": row["links"]})
+    return out
+
+
+@app.get("/api/reminders")
+def reminders(store: Store = Depends(get_store)) -> Dict[str, Any]:
+    """What to do that you haven't been told about yet. The key changes when
+    the advice does, so "follow up" and later "let it go" are separate."""
+    seen = set(store.get_json("reminders:seen") or [])
+    items = _reminders(store)
+    order = {action: i for i, action in enumerate(REMIND)}
+    fresh = sorted((i for i in items if i["key"] not in seen), key=lambda i: order[i["action"]])
+    return {"items": fresh, "total": len(items)}
+
+
+class SeenIn(BaseModel):
+    keys: List[str] = Field(..., max_length=500)
+
+
+@app.post("/api/reminders/seen")
+def reminders_seen(body: SeenIn, store: Store = Depends(get_store)) -> Dict[str, int]:
+    current = {i["key"] for i in _reminders(store)}
+    seen = (set(store.get_json("reminders:seen") or []) | set(body.keys)) & current   # forget ones no longer due
+    store.set_json("reminders:seen", sorted(seen))
+    return {"seen": len(seen)}
 
 
 # ------------------------------------------------------------------ showcase + ghosts
@@ -563,6 +685,19 @@ def _score(store: Store, record: Dict[str, Any], selectivity: str) -> Dict[str, 
     stored = store.get_resume()
     return odds.score(store.get_profile(), record["requirements"], stored["text"] if stored else "", selectivity,
                       odds.track_record(store.list_applications(), record["company"], record["role"]))
+
+
+class PostingIn(BaseModel):
+    url: str = Field(..., min_length=8, max_length=2000)
+
+
+@app.post("/api/odds/fetch")
+def fetch_posting(body: PostingIn) -> Dict[str, Any]:
+    """The posting's text from its link, to fill in the odds check."""
+    try:
+        return postings.fetch(body.url)
+    except postings.PostingError as exc:
+        raise HTTPException(400, str(exc))
 
 
 @app.post("/api/odds")

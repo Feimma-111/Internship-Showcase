@@ -3,7 +3,7 @@ import type { PageProps } from "../App";
 import { api, type AdviceAction, type GhostReport, type GhostRow } from "../api";
 import { AppSheet } from "../components/AppSheet";
 import { KnowSomeoneSheet } from "../components/People";
-import { copyText, ErrorText, Kpi, Spinner, StatusChip, toast } from "../components/ui";
+import { copyText, ErrorText, JobLinks, Kpi, Spinner, StatusChip, toast } from "../components/ui";
 import { daysSince, plural, shortDate } from "../format";
 import { useAsync } from "../hooks";
 
@@ -237,6 +237,7 @@ function AdviceCard({ row: r, onOpen, onChanged, onGhosted }: {
             )}
           </>
         )}
+        <JobLinks links={r.links} />
       </div>
       {knowing && <KnowSomeoneSheet company={r.company} onClose={() => setKnowing(false)} onSaved={onChanged} />}
     </article>

@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { STATUS_LABELS, type Status } from "../api";
+import { STATUS_LABELS, type Links, type Status } from "../api";
 
 const GLYPHS: Record<Status, string> = {
   saved: "☆", applied: "↗", oa: "✎", screen: "☎", interview: "◆", final: "★", offer: "✓", accepted: "✓",
@@ -60,8 +60,9 @@ export function Empty({ title, children }: { title: string; children?: ReactNode
   );
 }
 
-export function Sheet({ title, subtitle, onClose, wide, children }: {
-  title: ReactNode; subtitle?: ReactNode; onClose: () => void; wide?: boolean; children: ReactNode;
+/** A panel over the page: from the right by default, or centered as a pop-up. */
+export function Sheet({ title, subtitle, onClose, wide, center, children }: {
+  title: ReactNode; subtitle?: ReactNode; onClose: () => void; wide?: boolean; center?: boolean; children: ReactNode;
 }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -69,8 +70,8 @@ export function Sheet({ title, subtitle, onClose, wide, children }: {
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
   return (
-    <div className="sheet-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className={`sheet${wide ? " wide" : ""}`} role="dialog" aria-modal="true">
+    <div className={`sheet-backdrop${center ? " center" : ""}`} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className={`sheet${wide ? " wide" : ""}${center ? " popup" : ""}`} role="dialog" aria-modal="true">
         <div className="sheet-head">
           <div>
             <h2>{title}</h2>
@@ -128,4 +129,15 @@ export async function copyText(text: string): Promise<boolean> {
       box.remove();
     }
   }
+}
+
+/** "Open in Simplify" and "Open posting" for an application's saved link. */
+export function JobLinks({ links, className = "btn small ghost" }: { links: Links | undefined; className?: string }) {
+  if (!links?.simplify && !links?.posting) return null;
+  return (
+    <>
+      {links.simplify && <a className={className} href={links.simplify} target="_blank" rel="noreferrer">Open in Simplify ↗</a>}
+      {links.posting && <a className={className} href={links.posting} target="_blank" rel="noreferrer">Open posting ↗</a>}
+    </>
+  );
 }

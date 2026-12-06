@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { PageProps } from "../App";
-import { api, type Analysis, type Selectivity, type SkillCheck } from "../api";
+import { api, type Analysis, type Posting, type Selectivity, type SkillCheck } from "../api";
 import { ErrorText, MeterRow, Spinner, StatusChip, toast } from "../components/ui";
 import { monthLabel, plural, shortDate } from "../format";
 import { go, useAsync } from "../hooks";
@@ -92,8 +92,28 @@ function NewCheck({ aiOn, model, appId, onDone }: {
   const [form, setForm] = useState({ job_text: "", company: "", role: "", application_id: appId, selectivity: null as Selectivity | null });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [link, setLink] = useState("");
+  const [fetching, setFetching] = useState(false);
+  const [fetched, setFetched] = useState<Posting | null>(null);
+  const autoFetched = useRef<number | null>(null);
 
   useEffect(() => setForm((f) => ({ ...f, application_id: appId })), [appId]);
+
+  const getPosting = async (url = link) => {
+    if (!url.trim()) return;
+    setFetching(true);
+    setError(null);
+    try {
+      const posting = await api.fetchPosting(url.trim());
+      setFetched(posting);
+      setForm((f) => ({ ...f, job_text: posting.text, company: f.company || posting.company, role: f.role || posting.title }));
+    } catch (err) {
+      setFetched(null);
+      setError((err as Error).message);
+    } finally {
+      setFetching(false);
+    }
+  };
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -110,8 +130,30 @@ function NewCheck({ aiOn, model, appId, onDone }: {
     }
   };
   const linked = apps.data?.find((a) => a.id === form.application_id);
+
+  // Coming from an application with a saved link: fill in its posting right away.
+  useEffect(() => {
+    if (!linked?.url || autoFetched.current === linked.id) return;
+    autoFetched.current = linked.id;
+    setLink(linked.url);
+    if (!form.job_text.trim()) getPosting(linked.url);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [linked?.id]);
+
   return (
     <form className="card stack" onSubmit={submit}>
+      <div className="stack" style={{ gap: 6 }}>
+        <label className="lbl" htmlFor="posting-link">Link to the posting</label>
+        <div className="row" style={{ flexWrap: "nowrap" }}>
+          <input id="posting-link" className="field" type="url" value={link} onChange={(e) => setLink(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); getPosting(); } }}
+            placeholder="https://… from Simplify, Greenhouse, Lever, Ashby or a careers page" />
+          <button type="button" className="btn" onClick={() => getPosting()} disabled={!link.trim() || fetching}>Get posting</button>
+        </div>
+        {fetching ? <Spinner label="Reading the posting" /> : fetched ? (
+          <span className="hint">Read from {fetched.source}{fetched.title ? `: ${fetched.title}` : ""}. Check it below before you run the check.</span>
+        ) : <span className="hint">Or paste the posting below. Workday and some careers sites only work by pasting.</span>}
+      </div>
       <label className="lbl">
         The job posting
         <textarea className="field" style={{ minHeight: 240 }} required minLength={80} value={form.job_text}

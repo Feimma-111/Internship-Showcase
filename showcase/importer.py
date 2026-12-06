@@ -15,9 +15,11 @@ import csv
 import io
 import re
 from datetime import date
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from .models import CLOSED, LABELS, is_stage, normalize_status, parse_date, rank
+from .postings import is_link
 from .store import Store
 
 FIELDS = ["company", "role", "status", "applied_on", "updated_on", "location", "url", "notes"]
@@ -97,7 +99,7 @@ def records(rows: List[List[str]], mapping: Dict[str, Optional[int]]) -> List[Di
             "applied_on": applied.isoformat() if applied else None,
             "updated_on": updated.isoformat() if updated else None,
             "location": _cell(row, mapping.get("location")),
-            "url": _cell(row, mapping.get("url")),
+            "url": _link(_cell(row, mapping.get("url"))),
             "notes": _cell(row, mapping.get("notes")),
         }
         rec["problem"] = (
@@ -157,6 +159,8 @@ def commit(store: Store, text: str, mapping: Dict[str, Optional[int]], today: Op
 
         changed = False
         details = {k: rec[k] for k in ("location", "url") if rec[k] and not existing.get(k)}
+        if rec["url"] and not is_link(existing.get("url")):
+            details["url"] = rec["url"]
         if rec["applied_on"] and not existing.get("applied_on"):
             details["applied_on"] = rec["applied_on"]
         if details:
@@ -172,6 +176,33 @@ def commit(store: Store, text: str, mapping: Dict[str, Optional[int]], today: Op
         else:
             unchanged += 1
     return {"added": added, "updated": updated, "unchanged": unchanged, "skipped": skipped, "changes": changes}
+
+
+def _link(value: str) -> str:
+    """Only real web addresses: Simplify writes "N/A" for jobs without one."""
+    return value.strip() if is_link(value) else ""
+
+
+# ------------------------------------------------------------------ Simplify exports in a folder
+
+SIMPLIFY_EXPORT = re.compile(r"^simplify.*\.csv$", re.IGNORECASE)   # Simplify_Tracked_Jobs_2026-11-30.csv
+
+
+def default_folder() -> Path:
+    return Path.home() / "Downloads"
+
+
+def newest_export(folder: Path) -> Optional[Path]:
+    """The most recently saved Simplify export in ``folder``, if there is one.
+    Raises PermissionError when the system hasn't let the app read the folder."""
+    found = [p for p in folder.iterdir() if p.is_file() and SIMPLIFY_EXPORT.match(p.name)]
+    return max(found, key=lambda p: p.stat().st_mtime) if found else None
+
+
+def fingerprint(path: Path) -> str:
+    """Changes whenever a different or newer export is saved."""
+    stat = path.stat()
+    return f"{path.name}|{int(stat.st_mtime)}|{stat.st_size}"
 
 
 def _moves_forward(existing: Dict[str, Any], status: str) -> bool:

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import type { PageProps } from "../App";
-import { api, CLOSED, OPEN, rank, type Application } from "../api";
+import { api, CLOSED, OPEN, rank, type Application, type SimplifyStatus } from "../api";
 import { AddSheet, AppSheet, GhostBadge } from "../components/AppSheet";
 import { ImportSheet } from "../components/ImportSheet";
 import { Empty, ErrorText, Spinner, StatusChip } from "../components/ui";
@@ -18,6 +18,7 @@ const FILTERS: { id: Filter; label: string; test: (a: Application) => boolean }[
 
 export function Applications({ version, changed, params }: PageProps & { params: URLSearchParams }) {
   const apps = useAsync(api.applications, [version]);
+  const simplify = useAsync(api.simplify, [version]);
   const [filter, setFilter] = useState<Filter>("all");
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState<number | null>(null);
@@ -48,9 +49,10 @@ export function Applications({ version, changed, params }: PageProps & { params:
       <div className="page-head">
         <div>
           <h1>Applications</h1>
-          <p>Track applications here, or keep using Simplify or a spreadsheet and import its CSV whenever you want this page up to date.</p>
+          <SimplifyLine status={simplify.data} />
         </div>
         <div className="row">
+          <a className="btn ghost" href="https://simplify.jobs/tracker" target="_blank" rel="noreferrer">Open Simplify ↗</a>
           <button className="btn" onClick={() => setImporting(true)}>Import CSV</button>
           <button className="btn primary" onClick={() => setAdding(true)}>Add application</button>
         </div>
@@ -116,5 +118,20 @@ export function Applications({ version, changed, params }: PageProps & { params:
       {adding && <AddSheet onClose={closeSheet(setAdding)} onAdded={changed} />}
       {importing && <ImportSheet onClose={closeSheet(setImporting)} onDone={changed} />}
     </div>
+  );
+}
+
+/** How applications get here from Simplify. */
+function SimplifyLine({ status }: { status: SimplifyStatus | undefined }) {
+  const folder = status?.folder.split(/[\\/]/).filter(Boolean).pop() ?? "Downloads";
+  if (!status?.enabled) {
+    return <p>Track applications here, or keep using Simplify or a spreadsheet and import its CSV whenever you want this page up to date.</p>;
+  }
+  return (
+    <p>
+      In Simplify, choose <strong>Export CSV</strong>: the file it saves to {folder} is imported automatically.
+      {status.last && <> Last import: {status.last.file}, {shortDate(status.last.imported_at)}.</>}
+      {status.error && <span style={{ color: "var(--bad-ink)" }}> {status.error}.</span>}
+    </p>
   );
 }

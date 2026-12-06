@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import type { PageProps } from "../App";
 import { api, type Settings as SettingsData } from "../api";
 import { ErrorText, Spinner, toast } from "../components/ui";
-import { aiPlace } from "../format";
+import { aiPlace, shortDate } from "../format";
 import { applyTheme, useAsync } from "../hooks";
 
 export function Settings({ ai, refreshAI, changed }: PageProps) {
@@ -76,6 +76,8 @@ export function Settings({ ai, refreshAI, changed }: PageProps) {
         </p>
       </section>
 
+      <SimplifySection s={s} save={save} changed={changed} />
+
       <section className="card stack">
         <h2>Ghost rules</h2>
         <div className="form-grid">
@@ -138,5 +140,71 @@ function NumberSetting({ label, value, min, max, onSave }: {
         <button className="btn" disabled={!valid || n === value} onClick={() => onSave(n)}>Save</button>
       </div>
     </label>
+  );
+}
+
+function SimplifySection({ s, save, changed }: {
+  s: SettingsData; save: (patch: Partial<SettingsData>, message?: string) => Promise<void>; changed: () => void;
+}) {
+  const [version, setVersion] = useState(0);
+  const status = useAsync(api.simplify, [version, s.simplify_folder, s.simplify_auto]);
+  const [busy, setBusy] = useState(false);
+  const [folder, setFolder] = useState(s.simplify_folder);
+  useEffect(() => setFolder(s.simplify_folder), [s.simplify_folder]);
+
+  const importNow = async () => {
+    setBusy(true);
+    try {
+      const r = await api.simplifySync(true);
+      if (r.error) toast(r.error);
+      else if (r.imported && r.last) {
+        toast(`Imported ${r.last.file}: ${r.last.result.added} new, ${r.last.result.updated} updated`);
+        changed();
+      } else toast("No Simplify export in that folder yet");
+    } catch (err) {
+      toast((err as Error).message);
+    } finally {
+      setBusy(false);
+      setVersion((v) => v + 1);
+    }
+  };
+  const st = status.data;
+  return (
+    <section className="card stack">
+      <div className="card-head" style={{ marginBottom: 0 }}><h2>Simplify</h2>
+        <a className="btn ghost small" href="https://simplify.jobs/tracker" target="_blank" rel="noreferrer">Open Simplify ↗</a></div>
+      <label className="row small" style={{ gap: 8, flexWrap: "nowrap", alignItems: "flex-start" }}>
+        <input type="checkbox" checked={s.simplify_auto}
+          onChange={(e) => save({ simplify_auto: e.target.checked }, e.target.checked ? "Automatic import on" : "Automatic import off")} />
+        <span>Import new Simplify exports from this folder by themselves: when the app opens, and every minute while it's open</span>
+      </label>
+      <form className="row" style={{ flexWrap: "nowrap", maxWidth: 560 }}
+        onSubmit={(e) => { e.preventDefault(); save({ simplify_folder: folder.trim() }, "Folder saved"); }}>
+        <label className="lbl" style={{ flex: 1 }}>
+          Folder to watch
+          <input className="field" value={folder} onChange={(e) => setFolder(e.target.value)} placeholder="Your Downloads folder" />
+        </label>
+        <button className="btn" style={{ alignSelf: "flex-end" }} disabled={folder.trim() === s.simplify_folder}>Save</button>
+      </form>
+      {st?.error ? (
+        <div className="banner bad">{st.error}.</div>
+      ) : (
+        <p className="small">
+          {st?.last
+            ? <>Last imported <strong>{st.last.file}</strong> on {shortDate(st.last.imported_at)}: {st.last.result.added} new,{" "}
+              {st.last.result.updated} updated.</>
+            : st?.found ? <>Found <strong>{st.found}</strong>, not imported yet.</> : "No Simplify export in this folder yet."}
+        </p>
+      )}
+      <div className="row">
+        <button className="btn" onClick={importNow} disabled={busy}>Import the newest export now</button>
+        {busy && <Spinner label="Importing" />}
+      </div>
+      <p className="hint">
+        In Simplify's Job Tracker, choose <strong>Export CSV</strong>. Files named like{" "}
+        <code>Simplify_Tracked_Jobs_2026-12-01.csv</code> are picked up. Importing again never duplicates an application or
+        undoes progress you recorded here.
+      </p>
+    </section>
   );
 }

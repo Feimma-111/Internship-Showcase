@@ -14,6 +14,7 @@ from datetime import date, timedelta
 from typing import Any, Dict, List, Optional, Sequence
 
 from .models import FORWARD_RANK, LABELS, OPEN_STAGES, STAGE_RANK, rank
+from .postings import simplify_links
 
 DEFAULT_GHOST_DAYS = 30        # no reply at all after this long -> ghosted
 DEFAULT_STALL_DAYS = 21        # silence after an OA/interview this long -> ghosted mid-process
@@ -442,6 +443,7 @@ def summary_row(app: Dict[str, Any]) -> Dict[str, Any]:
         "furthest_label": LABELS[top],
         "reached_on": reached_on(app, top),
         "family": role_family(app["role"]),
+        "links": simplify_links(app.get("url") or ""),
     }
 
 

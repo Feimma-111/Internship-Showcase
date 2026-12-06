@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, type AIStatus } from "./api";
 import { ToastHost } from "./components/ui";
+import { WhileAway } from "./components/WhileAway";
 import { aiPlace } from "./format";
 import { applyTheme, go, useAsync, useRoute } from "./hooks";
 import { Applications } from "./pages/Applications";
@@ -96,6 +97,7 @@ export default function App() {
         {page === "resume" && <Resume {...props} />}
         {page === "settings" && <Settings {...props} />}
       </main>
+      <WhileAway onChanged={changed} />
       <ToastHost />
     </>
   );

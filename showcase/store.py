@@ -124,6 +124,12 @@ class Store:
             if column not in have:
                 with self.db:
                     self.db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
+        if not self.get_json("fixed:links"):
+            # Older imports saved Simplify's "N/A" as if it were a link.
+            with self.db:
+                self.db.execute("UPDATE applications SET url = '' WHERE url <> '' "
+                                "AND url NOT LIKE 'http://%' AND url NOT LIKE 'https://%'")
+            self.set_json("fixed:links", True)
 
     def close(self) -> None:
         self.db.close()

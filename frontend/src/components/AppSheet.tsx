@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react";
 import { api, STATUSES, STATUS_LABELS, type Application, type Status } from "../api";
 import { ago, shortDate, todayISO } from "../format";
 import { go, useAsync } from "../hooks";
-import { ErrorText, Sheet, Spinner, StatusChip, toast } from "./ui";
+import { ErrorText, JobLinks, Sheet, Spinner, StatusChip, toast } from "./ui";
 import { PeopleAt } from "./People";
 
 /** One application: its details, a status update, and its history. */
@@ -35,6 +35,9 @@ export function AppSheet({ id, onClose, onChange }: { id: number; onClose: () =>
           <span className="badge neutral">Followed up {shortDate(current.followed_up_on)}</span>
         )}
       </div>
+      {(current.links.simplify || current.links.posting) && (
+        <div className="row"><JobLinks links={current.links} className="btn small" /></div>
+      )}
       <StatusForm app={current} onSaved={changed} />
       <div className="divider" />
       <Timeline app={current} onChanged={changed} />
@@ -193,7 +196,6 @@ function DetailsForm({ app, onSaved }: { app: Application; onSaved: (a: Applicat
         Posting link
         <input className="field" type="url" value={form.url} onChange={set("url")} placeholder="https://" />
       </label>
-      {app.url && <a href={app.url} target="_blank" rel="noreferrer" className="small">Open posting ↗</a>}
       <label className="lbl">Notes<textarea className="field" style={{ minHeight: 70 }} value={form.notes} onChange={set("notes")} /></label>
       <ErrorText error={error} />
       <div><button className="btn" disabled={!dirty}>Save details</button></div>
