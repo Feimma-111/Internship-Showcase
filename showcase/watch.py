@@ -1,8 +1,7 @@
 """Watching for new internship listings and sending them to your phone.
 
 Runs on its own, every few hours, on any computer that stays on (a Raspberry
-Pi is plenty). It needs only Python 3.9+, no packages, and none of the app's
-data:
+Pi is plenty). It needs only Python 3.9+ and no packages:
 
     python3 -m showcase.watch              check now, and notify about new matches
     python3 -m showcase.watch --dry-run    print what matches; send and save nothing
@@ -14,6 +13,9 @@ defaults the first time. Notifications go through ntfy (https://ntfy.sh):
 install its app and subscribe to the topic in watch.json. Anyone who knows a
 topic can read it, so the topic is a long random name. Only public listings
 are ever sent.
+
+On the computer that has the app's database, listings you've already applied to
+are left out. Elsewhere there's no database to read, so they aren't.
 """
 
 from __future__ import annotations
@@ -23,14 +25,16 @@ import json
 import os
 import re
 import secrets
+import sqlite3
 import sys
 import time
 import urllib.error
 import urllib.request
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, NamedTuple, Optional, Set, Tuple
 
-from .paths import default_data_dir
+from .insights import company_key
+from .paths import database_path, default_data_dir
 
 FEED = "https://raw.githubusercontent.com/SimplifyJobs/Summer2027-Internships/dev/.github/scripts/listings.json"
 MAX_FEED = 80_000_000
@@ -101,6 +105,39 @@ def _write(path: Path, data: Any, indent: Optional[int] = None) -> None:
         os.fsync(out.fileno())
     os.chmod(temporary, 0o600)
     os.replace(temporary, path)
+
+
+# ------------------------------------------------------------------ what you've applied to
+
+class Applied(NamedTuple):
+    ids: Set[str]                       # Simplify's id for the job
+    names: Set[Tuple[str, str]]         # (company, title), for ones added another way
+
+
+def load_applied(database: Path) -> Applied:
+    """Your applications, from the app's database (only read, never changed)."""
+    applied = Applied(set(), set())
+    if not database.exists():
+        return applied
+    try:
+        db = sqlite3.connect(database.resolve().as_uri() + "?mode=ro", uri=True, timeout=10)
+        try:
+            rows = db.execute("SELECT company, role, url FROM applications WHERE status <> 'saved'").fetchall()
+        finally:
+            db.close()
+    except sqlite3.Error as exc:
+        raise WatchError(f"couldn't read your applications ({exc})") from exc
+    for company, role, url in rows:
+        found = re.search(r"simplify\.jobs/(?:jobs/click|p)/([0-9a-f-]{36})", url or "")
+        if found:
+            applied.ids.add(found.group(1))
+        applied.names.add((company_key(company), _words(role).strip()))
+    return applied
+
+
+def already_applied(row: Dict[str, Any], applied: Applied) -> bool:
+    return row["id"] in applied.ids or (company_key(str(row["company_name"])),
+                                        _words(str(row["title"])).strip()) in applied.names
 
 
 # ------------------------------------------------------------------ the list
@@ -250,7 +287,7 @@ def send(message: Dict[str, Any], config: Dict[str, Any]) -> None:
 
 # ------------------------------------------------------------------ one check
 
-def check(config: Dict[str, Any], state_path: Path) -> str:
+def check(config: Dict[str, Any], state_path: Path, database: Path) -> str:
     """Look for listings that weren't open last time, and send the matches."""
     state = load_state(state_path)
     first = "seen" not in state
@@ -266,7 +303,8 @@ def check(config: Dict[str, Any], state_path: Path) -> str:
         # filters later doesn't send months of old ones.
         seen = set(state.get("seen", []))
         open_rows = [r for r in rows if is_open(r)]
-        found = pick([r for r in open_rows if r["id"] not in seen], config)
+        applied = load_applied(database)
+        found = pick([r for r in open_rows if r["id"] not in seen and not already_applied(r, applied)], config)
         total = len(found)
         if first:
             found = sorted(found, key=lambda r: -(r.get("date_posted") or 0))[:FIRST_RUN]
@@ -314,12 +352,15 @@ def main(argv: Optional[List[str]] = None) -> int:
             print(f"sent a test to the topic {config['ntfy_topic']}")
         elif args.dry_run:
             rows, _ = fetch_feed(config["feed"])
-            found = pick([r for r in rows or [] if is_open(r)], config)
+            applied = load_applied(Path(database_path()))
+            matching = [r for r in rows or [] if is_open(r) and matches(r, config)]
+            found = pick([r for r in matching if not already_applied(r, applied)], config)
+            print(f"left out {sum(already_applied(r, applied) for r in matching)} you've already applied to")
             week = [r for r in found if (r.get("date_posted") or 0) > time.time() - 7 * 86400]
             print(f"{len(found)} open listings match, {len(week)} from the last 7 days:\n")
             print("\n\n".join(describe(r, config) for r in week))
         else:
-            print(check(config, args.config.with_name("watch-state.json")))
+            print(check(config, args.config.with_name("watch-state.json"), Path(database_path())))
     except WatchError as exc:
         print(f"failed: {exc}", file=sys.stderr)
         return 1

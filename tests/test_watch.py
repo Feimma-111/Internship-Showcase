@@ -12,6 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from showcase import watch
+from showcase.store import Store
 
 
 def listing(id, title="Software Engineer Intern", company="Globex", **more):
@@ -97,7 +98,7 @@ class CheckTest(unittest.TestCase):
 
     def run_check(self):
         self.sent.clear()
-        return watch.check(self.config, self.state)
+        return watch.check(self.config, self.state, self.state.with_name('showcase.db'))
 
     def test_first_check_is_short_then_only_new_ones(self):
         self.feed = [listing(f"old{i}", company=f"Co {i}", date_posted=i) for i in range(40)]
@@ -170,6 +171,24 @@ class CheckTest(unittest.TestCase):
             self.run_check()
         self.feed = [listing("a"), listing("z", title="Chef Intern")]
         self.assertEqual(self.run_check(), "nothing new that matches")
+
+    def test_leaves_out_what_you_applied_to(self):
+        self.run_check()
+        uid = "dd7e4a73-a780-435c-a813-3c63f5bf274f"
+        store = Store(str(self.state.with_name("showcase.db")))
+        for company, role, status, url in (
+                ("Zillow", "Software Engineer Intern", "applied", f"https://simplify.jobs/jobs/click/{uid}"),
+                ("Initech, Inc.", "Full-Stack Intern", "rejected", ""),
+                ("Hooli", "Software Engineer Intern", "saved", "")):
+            store.add_application({"company": company, "role": role, "status": status, "applied_on": "2026-09-01", "url": url})
+        store.close()
+        self.feed = [listing(uid, title="Software Development Engineer Intern", company="Zillow"),   # by id
+                     listing("b", title="Full Stack Intern", company="Initech"),                      # by name
+                     listing("c", company="Hooli"),                                                    # only saved
+                     listing("d", title="Software Intern, Maps", company="Zillow")]                    # another job there
+        self.assertEqual(self.run_check(), "2 new matches sent")
+        self.assertIn("Hooli", self.sent[0]["message"])
+        self.assertIn("Maps", self.sent[0]["message"])
 
     def test_config_file(self):
         path = self.state.with_name("watch.json")

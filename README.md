@@ -279,7 +279,12 @@ An optional, separate script checks
 [Simplify's public internship list](https://github.com/SimplifyJobs/Summer2027-Internships)
 every few hours and sends new matches to your phone. It suits a Raspberry Pi
 or any computer that stays on. It needs only Python 3.9+, with nothing to
-install, and never sees your applications or resume.
+install.
+
+On the computer that has the app's database, it leaves out listings you've
+already applied to, matching them by Simplify's job ID, or by company and
+title. On another computer, such as a Pi, there's no database to read, so it
+can't do that.
 
 1. Install the [ntfy](https://ntfy.sh) app on your phone. It's free and needs
    no account.
@@ -629,7 +634,7 @@ docs/screenshots/         the images in this README
 .venv/bin/python -m unittest discover -s tests -t .
 ```
 
-There are 159 tests. They use a made-up student's resume, job posting and
+There are 160 tests. They use a made-up student's resume, job posting and
 Simplify-style CSV (`tests/support.py`), and a fake Ollama server
 (`tests/fake_ollama.py`) that answers like the real one, streaming included.
 They never touch your own data.
