@@ -12,6 +12,8 @@ applications and:
   the app;
 - **keeps up with [Simplify](https://simplify.jobs)** by importing each export
   you save, with no extra steps;
+- **watches for new listings** every few hours and sends the ones that match
+  your filters to your phone (optional);
 - **lets you chat with an AI that knows your search,** to plan your next
   steps or draft a message.
 
@@ -28,7 +30,8 @@ still works, using built-in rules.
 <sub>All screenshots use made-up demo data: a fictional student and fictional companies.</sub>
 
 **Contents:** [Getting started](#getting-started) ·
-[Using the app](#using-the-app) · [How it works](#how-it-works) ·
+[Using the app](#using-the-app) ·
+[Watching for new listings](#watching-for-new-listings) · [How it works](#how-it-works) ·
 [Project layout](#project-layout) · [Tests](#tests)
 
 ## Getting started
@@ -269,6 +272,53 @@ title, so check names before you send anything it drafts.
 - how many days of silence count as ghosted (30 by default) or stalled (21
   by default, for applications past the first stage);
 - light or dark mode.
+
+## Watching for new listings
+
+An optional, separate script checks
+[Simplify's public internship list](https://github.com/SimplifyJobs/Summer2027-Internships)
+every few hours and sends new matches to your phone. It suits a Raspberry Pi
+or any computer that stays on. It needs only Python 3.9+, with nothing to
+install, and never sees your applications or resume.
+
+1. Install the [ntfy](https://ntfy.sh) app on your phone. It's free and needs
+   no account.
+2. On the Pi, get the project and turn the watcher on:
+
+   ```bash
+   git clone https://github.com/Feimma-111/Internship-Showcase.git
+   ```
+
+   ```bash
+   cd Internship-Showcase && deploy/pi-watcher.sh
+   ```
+
+   It checks every 3 hours. Use `HOURS=6 deploy/pi-watcher.sh` for a different
+   pace, or `deploy/pi-watcher.sh remove` to stop.
+3. In the ntfy app, subscribe to the topic it prints. Anyone who knows a topic
+   can read it, so it's a long random name. Only public listings are sent.
+
+The filters are in `watch.json`, in the same folder as the app's database (on a
+Pi, `~/.local/share/internship-showcase/`):
+
+| Setting | What it does |
+|---|---|
+| `roles`, `skip` | words a title must have, and words that rule it out |
+| `terms` | seasons, such as `Summer 2027` |
+| `include_unlisted_terms` | also send listings that don't say their season |
+| `degree` | `Bachelor's`, `Master's`, `PhD`, or empty for any |
+| `us_only` | leave out jobs with no US location |
+| `favorite_places` | listed first, starred, and sent with a sound, such as `["Seattle", "Remote"]` |
+
+To see what your filters match without sending anything:
+
+```bash
+python3 -m showcase.watch --dry-run
+```
+
+The first check sends only the 10 newest matches. After that you get each new
+listing once, in one notification per check (more if there are over 10). If
+checks fail for about a day, it tells you.
 
 ## How it works
 
@@ -560,13 +610,15 @@ showcase/
   postings.py             a posting's text from its link; Simplify links
   ai.py                   Ollama client, fallback, prompts, number checks, streaming
   chat.py                 Ask AI: the facts the model gets, conversation history
+  watch.py                the listings watcher; runs on its own, not part of the server
 frontend/src/
   App.tsx                 the page shell, menu and AI status
   api.ts                  typed client for the API
   pages/                  Showcase, Applications, Ghosted, Odds, Ask AI, Resume, Settings
   components/             application panel, CSV import, people you know, the pop-up when
                           you open the app (WhileAway.tsx), Markdown, shared UI
-deploy/                   the optional Mac app: build script, what it does, its icon
+deploy/                   the optional Mac app (build script, what it does, its icon), and the
+                          Raspberry Pi setup for the listings watcher
 tests/                    unit and API tests, with a fake Ollama server
 docs/screenshots/         the images in this README
 ```
@@ -577,7 +629,7 @@ docs/screenshots/         the images in this README
 .venv/bin/python -m unittest discover -s tests -t .
 ```
 
-There are 146 tests. They use a made-up student's resume, job posting and
+There are 159 tests. They use a made-up student's resume, job posting and
 Simplify-style CSV (`tests/support.py`), and a fake Ollama server
 (`tests/fake_ollama.py`) that answers like the real one, streaming included.
 They never touch your own data.
@@ -590,4 +642,5 @@ They never touch your own data.
 | `test_advice.py` | the advice for each silent application, the follow-up message, matching company names, the people you know, upgrading an older database |
 | `test_chat.py` | the facts the chat gets, trimming the conversation, the number check, streaming and saving answers, an answer cut off partway |
 | `test_simplify.py` | Simplify links, importing new exports from a folder, reminders, reading postings from a link (served by a local test server), and refusing private addresses |
+| `test_watch.py` | the watcher's filters, and that each new listing is sent once, even when a check or notification fails |
 | `test_api.py` | the whole API end to end with the AI off |
