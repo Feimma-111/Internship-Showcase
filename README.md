@@ -187,6 +187,11 @@ sponsorship.
   - the people you know at that company, such as a coffee chat, a recruiter
     or a referral.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/applications-dark.png">
+  <img alt="The Applications page: the funnel from applied to offer, the next four deadlines with the time left, filters by stage and place, and the pipeline board with columns for Saved, Applied, OA, Interview, Offer and Closed" src="docs/screenshots/applications-light.png">
+</picture>
+
 ### Showcase
 
 Shows:

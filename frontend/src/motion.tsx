@@ -121,6 +121,7 @@ export function useSlideMark<T extends HTMLElement>(): RefObject<T | null> {
     if (!group.current) return;
     const watch = new ResizeObserver(() => place(false));
     watch.observe(group.current);
+    for (const item of group.current.querySelectorAll(":scope > :not(.slide-mark)")) watch.observe(item);   // a badge can widen one
     return () => watch.disconnect();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

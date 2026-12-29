@@ -410,6 +410,8 @@ label.lbl { display: flex; flex-direction: column; gap: 5px; font-size: 13px; fo
 }
 .win .co { font-weight: 700; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .win .role { font-size: 13px; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.win .spread { flex-wrap: nowrap; gap: 6px; }
+.win .hint { white-space: nowrap; }
 .win.top { background: var(--good-tint); border-color: transparent; }
 .quote { border-left: 3px solid var(--accent); padding: 4px 0 4px 12px; color: var(--text-2); font-size: 14px; }
 ul.points { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: 14px; color: var(--text-2); }
