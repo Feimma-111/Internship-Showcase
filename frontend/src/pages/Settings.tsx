@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { PageProps } from "../App";
 import { api, type Settings as SettingsData } from "../api";
-import { ErrorText, Spinner, toast } from "../components/ui";
+import { ErrorText, Segmented, Spinner, toast } from "../components/ui";
 import { aiPlace, shortDate } from "../format";
 import { applyTheme, useAsync } from "../hooks";
 
@@ -91,13 +91,8 @@ export function Settings({ ai, refreshAI, changed }: PageProps) {
 
       <section className="card stack">
         <h2>Appearance</h2>
-        <div className="segmented" role="group">
-          {(["system", "light", "dark"] as const).map((t) => (
-            <button key={t} aria-pressed={s.theme === t} onClick={() => save({ theme: t }, "Theme saved")}>
-              {t[0].toUpperCase() + t.slice(1)}
-            </button>
-          ))}
-        </div>
+        <Segmented label="Theme" value={s.theme} onChange={(theme) => save({ theme }, "Theme saved")}
+          options={[{ id: "system", label: "System" }, { id: "light", label: "Light" }, { id: "dark", label: "Dark" }]} />
       </section>
 
       <section className="card stack">

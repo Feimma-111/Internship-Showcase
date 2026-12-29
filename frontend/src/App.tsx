@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type AIStatus } from "./api";
-import { ToastHost } from "./components/ui";
+import { Palette, PALETTE_KEY } from "./components/Palette";
+import { Icon, toast, ToastHost } from "./components/ui";
 import { WhileAway } from "./components/WhileAway";
 import { aiPlace } from "./format";
 import { applyTheme, go, useAsync, useRoute } from "./hooks";
+import { SlideMark, useSlideMark } from "./motion";
 import { Applications } from "./pages/Applications";
 import { Chat } from "./pages/Chat";
 import { Ghosted } from "./pages/Ghosted";
@@ -11,6 +13,7 @@ import { Odds } from "./pages/Odds";
 import { Resume } from "./pages/Resume";
 import { Settings } from "./pages/Settings";
 import { Showcase } from "./pages/Showcase";
+import { FRESH, isNarrowed, loadSession, saveSession } from "./session";
 
 const PAGES = [
   { id: "showcase", label: "Showcase" },
@@ -31,8 +34,26 @@ export interface PageProps {
   refreshAI: () => void;
 }
 
+/** Opening the app with no page in the address goes back to the page you were last on. Runs before anything draws. */
+const last = loadSession();
+const reopened = !window.location.hash && last.page !== FRESH.page && PAGES.some((p) => p.id === last.page);
+if (reopened) window.history.replaceState(null, "", `#/${last.page}`);
+
+/** Says so when something from last time came back, with a way out if it's hiding applications. */
+function announceRestore() {
+  const onApplications = /^#\/applications\b/.test(window.location.hash);
+  const setUp = onApplications && (isNarrowed(last) || last.view !== FRESH.view);
+  if (!reopened && !setUp) return;
+  toast("Restored from last session", {
+    icon: "restore",
+    action: onApplications && isNarrowed(last)
+      ? { label: "Clear filters", run: () => window.dispatchEvent(new Event("clearfilters")) } : undefined,
+  });
+}
+
 export default function App() {
   const route = useRoute();
+  const nav = useSlideMark<HTMLElement>();
   const [version, setVersion] = useState(0);
   const changed = useCallback(() => setVersion((v) => v + 1), []);
   const [aiVersion, setAiVersion] = useState(0);
@@ -53,6 +74,13 @@ export default function App() {
 
   const flagged = ghosts.data ? ghosts.data.ghosted.length + ghosts.data.stalled.length : 0;
   const page = PAGES.some((p) => p.id === route.page) ? route.page : "showcase";
+  useEffect(() => saveSession({ page }), [page]);
+  const announced = useRef(false);
+  useEffect(() => {
+    if (announced.current) return;
+    announced.current = true;
+    announceRestore();
+  }, []);
   const props: PageProps = { ai: ai.data, version, changed, refreshAI };
 
   if (settings.error && !settings.data) {
@@ -77,18 +105,22 @@ export default function App() {
             </span>
             Internship Showcase
           </a>
-          <nav className="nav" aria-label="Pages">
+          <nav className="nav" aria-label="Pages" ref={nav}>
+            <SlideMark />
             {PAGES.map((p) => (
               <a key={p.id} href={`#/${p.id}`} aria-current={page === p.id ? "page" : undefined}>
                 {p.label}
-                {p.id === "ghosted" && flagged > 0 && <span className="count">{flagged}</span>}
+                {p.id === "ghosted" && flagged > 0 && <span className="count mono">{flagged}</span>}
               </a>
             ))}
           </nav>
+          <button className="find" onClick={() => window.dispatchEvent(new Event("openpalette"))} aria-label="Search and commands" title="Search and commands">
+            <Icon name="search" size={15} /><kbd>{PALETTE_KEY}</kbd>
+          </button>
           <AIPill status={ai.data} loading={ai.loading} />
         </div>
       </header>
-      <main>
+      <main key={page}>
         {page === "showcase" && <Showcase {...props} />}
         {page === "applications" && <Applications {...props} params={route.params} />}
         {page === "ghosted" && <Ghosted {...props} />}
@@ -98,6 +130,7 @@ export default function App() {
         {page === "settings" && <Settings {...props} />}
       </main>
       <WhileAway onChanged={changed} />
+      <Palette pages={PAGES} />
       <ToastHost />
     </>
   );

@@ -48,6 +48,43 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(c.delete(f"/api/applications/{created['id']}").json(), {"ok": True})
         self.assertEqual(c.get("/api/applications").json(), [])
 
+    def test_deadline_is_saved_checked_and_cleared(self):
+        c = self.client
+        app_id = c.post("/api/applications", json={"company": "Globex", "role": "SWE Intern"}).json()["id"]
+        url = f"/api/applications/{app_id}"
+        self.assertIsNone(c.get(url).json()["due_at"])
+        self.assertEqual(c.patch(url, json={"due_at": "2099-10-02T17:00"}).json()["due_at"], "2099-10-02T17:00")
+        self.assertEqual(c.patch(url, json={"due_at": "2099-10-02"}).json()["due_at"], "2099-10-02")
+        self.assertEqual(c.patch(url, json={"due_at": "next Friday"}).status_code, 400)
+        # Editing something else leaves it alone.
+        self.assertEqual(c.patch(url, json={"notes": "hi"}).json()["due_at"], "2099-10-02")
+        self.assertIsNone(c.patch(url, json={"due_at": None}).json()["due_at"])
+
+    def test_status_change_keeps_a_coming_deadline_and_drops_a_past_one(self):
+        c = self.client
+        app_id = c.post("/api/applications", json={"company": "Globex", "role": "SWE Intern"}).json()["id"]
+        url = f"/api/applications/{app_id}"
+        c.patch(url, json={"due_at": "2099-10-02"})
+        self.assertEqual(c.post(f"{url}/status", json={"status": "oa"}).json()["due_at"], "2099-10-02")
+        c.patch(url, json={"due_at": "2020-01-01"})
+        self.assertIsNone(c.post(f"{url}/status", json={"status": "interview"}).json()["due_at"])
+
+    def test_undo_puts_a_status_change_back_exactly(self):
+        c = self.client
+        for start in ("saved", "applied", "interview"):
+            app_id = c.post("/api/applications", json={"company": "Globex", "role": start, "status": start}).json()["id"]
+            url = f"/api/applications/{app_id}"
+            c.post(f"{url}/snooze?days=10")
+            before = c.patch(url, json={"due_at": "2020-01-01"}).json()
+            self.assertEqual(c.post(f"{url}/status", json={"status": "rejected"}).json()["status"], "rejected")
+            c.post(f"{url}/restore", json={
+                **{k: before[k] for k in ("status", "applied_on", "due_at", "snoozed_until")},
+                "event_ids": [e["id"] for e in before["events"]]})
+            after = c.get(url).json()
+            before.pop("updated_at"), after.pop("updated_at")
+            self.assertEqual(after, before)
+        self.assertEqual(c.post(f"{url}/restore", json={"status": "nope", "event_ids": []}).status_code, 400)
+
     def test_import_then_ghosts(self):
         c = self.client
         preview = c.post("/api/import/preview", json={"text": CSV}).json()

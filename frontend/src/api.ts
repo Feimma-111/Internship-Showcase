@@ -22,6 +22,8 @@ export interface Ghost {
 export interface Application {
   id: number; company: string; role: string; location: string; url: string; status: Status; status_label: string;
   applied_on: string | null; notes: string; source: string; snoozed_until: string | null; followed_up_on: string | null;
+  /** The next deadline: "2026-10-02" or "2026-10-02T17:00", local time. */
+  due_at: string | null;
   events: AppEvent[]; furthest: Status; furthest_label: string; last_activity: string | null; ghost: Ghost | null; family: string;
   links: Links;
 }
@@ -186,6 +188,11 @@ export const api = {
     request<Application>("PATCH", `/api/applications/${id}`, body),
   setStatus: (id: number, status: Status, on_date?: string, note = "") =>
     post<Application>(`/api/applications/${id}/status`, { status, on_date: on_date || null, note }),
+  /** Undo a status change: put the application back as it was in ``before``. */
+  restore: (before: Application) => post<Application>(`/api/applications/${before.id}/restore`, {
+    status: before.status, applied_on: before.applied_on, due_at: before.due_at, snoozed_until: before.snoozed_until,
+    event_ids: before.events.map((e) => e.id),
+  }),
   snooze: (id: number, days = 14) => post<Application>(`/api/applications/${id}/snooze?days=${days}`),
   followedUp: (id: number) => post<Application>(`/api/applications/${id}/followed-up`),
   deleteEvent: (id: number, eventId: number) => request<Application>("DELETE", `/api/applications/${id}/events/${eventId}`),

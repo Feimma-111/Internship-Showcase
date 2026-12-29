@@ -90,3 +90,13 @@ export function go(page: string, params?: Record<string, string | number>) {
   const query = params ? "?" + new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)])).toString() : "";
   window.location.hash = `#/${page}${query}`;
 }
+
+/** The current time, refreshed every minute while something shows it. */
+export function useNow(): Date {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(new Date()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  return now;
+}

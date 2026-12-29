@@ -34,6 +34,7 @@ CREATE TABLE IF NOT EXISTS applications (
     source         TEXT NOT NULL DEFAULT 'manual',   -- manual | import
     snoozed_until  TEXT,                      -- "still hopeful": no ghost flag before this day
     followed_up_on TEXT,                      -- when you last nudged them about it
+    due_at         TEXT,                      -- next deadline: YYYY-MM-DD or YYYY-MM-DDTHH:MM, local time
     created_at     TEXT NOT NULL,
     updated_at     TEXT NOT NULL
 );
@@ -100,10 +101,10 @@ CREATE TABLE IF NOT EXISTS analyses (
 """
 
 APP_FIELDS = ("company", "role", "location", "url", "status", "applied_on", "notes", "source", "snoozed_until",
-              "followed_up_on")
+              "followed_up_on", "due_at")
 
 # Columns added after the first release, for databases made before them.
-MIGRATIONS = [("applications", "followed_up_on", "TEXT")]
+MIGRATIONS = [("applications", "followed_up_on", "TEXT"), ("applications", "due_at", "TEXT")]
 
 
 def now() -> str:
@@ -281,9 +282,30 @@ class Store:
                 self._add_event(app_id, "applied", applied_on)
             if status not in ("saved", "applied"):
                 self._add_event(app_id, status, when, estimated=estimated, note=note)
+            # A deadline that has passed belonged to the stage just finished; one still ahead stays.
+            due_at = app["due_at"]
+            if due_at and due_at[:10] < date.today().isoformat():
+                due_at = None
             self.db.execute(
-                "UPDATE applications SET status = ?, applied_on = ?, snoozed_until = NULL, updated_at = ? WHERE id = ?",
-                (status, applied_on, now(), app_id),
+                "UPDATE applications SET status = ?, applied_on = ?, due_at = ?, snoozed_until = NULL, updated_at = ? "
+                "WHERE id = ?",
+                (status, applied_on, due_at, now(), app_id),
+            )
+
+    def restore_application(self, app_id: int, *, status: str, applied_on: Optional[str], due_at: Optional[str],
+                            snoozed_until: Optional[str], event_ids: List[int]) -> None:
+        """Undo a status change: put these fields back and drop the events added since."""
+        if status not in STATUSES:
+            raise ValueError(f"unknown status {status!r}")
+        keep = set(event_ids)
+        with self.db:
+            for event in self._events([app_id])[app_id]:
+                if event["id"] not in keep:
+                    self.db.execute("DELETE FROM events WHERE id = ?", (event["id"],))
+            self.db.execute(
+                "UPDATE applications SET status = ?, applied_on = ?, due_at = ?, snoozed_until = ?, updated_at = ? "
+                "WHERE id = ?",
+                (status, applied_on, due_at, snoozed_until, now(), app_id),
             )
 
     def delete_application(self, app_id: int) -> None:

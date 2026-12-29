@@ -1,14 +1,18 @@
-import { useState, type FormEvent } from "react";
-import { api, STATUSES, STATUS_LABELS, type Application, type Status } from "../api";
+import { useEffect, useState, type FormEvent } from "react";
+import { api, CLOSED, STATUSES, STATUS_LABELS, type Application, type Status } from "../api";
 import { ago, shortDate, todayISO } from "../format";
 import { go, useAsync } from "../hooks";
-import { ErrorText, JobLinks, Sheet, Spinner, StatusChip, toast } from "./ui";
+import { moveStatus } from "../status";
+import { DueBadge, ErrorText, Icon, JobLinks, Sheet, Spinner, StatusSelect, toast } from "./ui";
 import { PeopleAt } from "./People";
 
 /** One application: its details, a status update, and its history. */
-export function AppSheet({ id, onClose, onChange }: { id: number; onClose: () => void; onChange: () => void }) {
-  const loaded = useAsync(() => api.application(id), [id]);
-  const [app, setApp] = useState<Application | null>(null);
+export function AppSheet({ id, version, onClose, onChange }: {
+  id: number; version: number; onClose: () => void; onChange: () => void;
+}) {
+  const loaded = useAsync(() => api.application(id), [id, version]);
+  const [app, setApp] = useState<Application | null>(null);   // the newest copy, until the reload catches up
+  useEffect(() => setApp(null), [loaded.data]);
   const current = app ?? loaded.data ?? null;
 
   const changed = (next: Application) => {
@@ -26,7 +30,9 @@ export function AppSheet({ id, onClose, onChange }: { id: number; onClose: () =>
   return (
     <Sheet title={current.company} subtitle={current.role} onClose={onClose}>
       <div className="row">
-        <StatusChip status={current.status} />
+        <StatusSelect status={current.status} label="Status"
+          onPick={(s) => moveStatus(current, s, changed).catch((err: Error) => toast(`Couldn't save: ${err.message}`, { icon: "alert" }))} />
+        {current.due_at && !CLOSED.includes(current.status) && <DueBadge due={current.due_at} />}
         {current.furthest !== current.status && !["saved", "applied"].includes(current.furthest) && (
           <span className="badge neutral">Reached {current.furthest_label.toLowerCase()}</span>
         )}
@@ -38,7 +44,9 @@ export function AppSheet({ id, onClose, onChange }: { id: number; onClose: () =>
       {(current.links.simplify || current.links.posting) && (
         <div className="row"><JobLinks links={current.links} className="btn small" /></div>
       )}
-      <StatusForm app={current} onSaved={changed} />
+      <DeadlineForm key={current.due_at ?? ""} app={current} onSaved={changed} />
+      <div className="divider" />
+      <StatusForm key={current.status} app={current} onSaved={changed} />
       <div className="divider" />
       <Timeline app={current} onChanged={changed} />
       <div className="divider" />
@@ -82,6 +90,46 @@ export function GhostBadge({ app }: { app: Pick<Application, "ghost"> }) {
   );
 }
 
+/** The next thing with a date on it: an assessment to finish, an interview, an offer to answer. */
+function DeadlineForm({ app, onSaved }: { app: Application; onSaved: (a: Application) => void }) {
+  const [day, setDay] = useState(app.due_at?.slice(0, 10) ?? "");
+  const [time, setTime] = useState(app.due_at?.slice(11) ?? "");
+  const [error, setError] = useState<string | null>(null);
+  const due = day ? day + (time ? `T${time}` : "") : null;
+
+  const save = async (value: string | null) => {
+    setError(null);
+    try {
+      onSaved(await api.updateApplication(app.id, { due_at: value }));
+      toast(value ? "Deadline saved" : "Deadline removed", { icon: value ? "calendar" : "check" });
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  };
+  return (
+    <form className="stack" style={{ gap: 10 }} onSubmit={(e) => { e.preventDefault(); save(due); }}>
+      <h3>Next deadline</h3>
+      <div className="row">
+        <input className="field mono" style={{ width: 160 }} type="date" aria-label="Deadline date" value={day} onChange={(e) => setDay(e.target.value)} />
+        <input className="field mono" style={{ width: 130 }} type="time" aria-label="Deadline time (optional)" value={time} disabled={!day}
+          onChange={(e) => setTime(e.target.value)} />
+        <button className="btn" disabled={!due || due === app.due_at}>Set</button>
+        {app.due_at && <button type="button" className="btn ghost" onClick={() => save(null)}>Remove</button>}
+      </div>
+      <ErrorText error={error} />
+    </form>
+  );
+}
+
+/** A save button that answers with a check mark. */
+function SaveButton({ saved, disabled, children }: { saved: boolean; disabled: boolean; children: string }) {
+  return (
+    <button className={`btn save${saved ? " saved" : ""}`} disabled={disabled && !saved}>
+      {saved ? <><span className="tick"><Icon name="check" size={14} /></span>Saved</> : children}
+    </button>
+  );
+}
+
 function StatusForm({ app, onSaved }: { app: Application; onSaved: (a: Application) => void }) {
   const [status, setStatus] = useState<Status>(app.status);
   const [date, setDate] = useState(todayISO());
@@ -94,9 +142,8 @@ function StatusForm({ app, onSaved }: { app: Application; onSaved: (a: Applicati
     setBusy(true);
     setError(null);
     try {
-      onSaved(await api.setStatus(app.id, status, date, note));
+      await moveStatus(app, status, onSaved, { date, note });
       setNote("");
-      toast(`Status: ${STATUS_LABELS[status]}`);
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -105,7 +152,7 @@ function StatusForm({ app, onSaved }: { app: Application; onSaved: (a: Applicati
   };
   return (
     <form className="stack" onSubmit={submit} style={{ gap: 10 }}>
-      <h3>Update status</h3>
+      <h3>Log an update</h3>
       <div className="form-grid">
         <label className="lbl">
           New status
@@ -167,6 +214,14 @@ function DetailsForm({ app, onSaved }: { app: Application; onSaved: (a: Applicat
     notes: app.notes,
   });
   const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+  useEffect(() => {
+    if (!saved) return;
+    const timer = window.setTimeout(() => setSaved(false), 1400);
+    return () => window.clearTimeout(timer);
+  }, [saved]);
+  // A status change can set the date applied; keep up without losing what's being typed.
+  useEffect(() => setForm((f) => ({ ...f, applied_on: app.applied_on ?? "" })), [app.applied_on]);
   const set = (key: keyof typeof form) => (e: { target: { value: string } }) => setForm({ ...form, [key]: e.target.value });
   const dirty = JSON.stringify(form) !== JSON.stringify({
     company: app.company, role: app.role, applied_on: app.applied_on ?? "", location: app.location, url: app.url,
@@ -178,7 +233,7 @@ function DetailsForm({ app, onSaved }: { app: Application; onSaved: (a: Applicat
     setError(null);
     try {
       onSaved(await api.updateApplication(app.id, { ...form, applied_on: form.applied_on || null }));
-      toast("Saved");
+      setSaved(true);
     } catch (err) {
       setError((err as Error).message);
     }
@@ -198,7 +253,7 @@ function DetailsForm({ app, onSaved }: { app: Application; onSaved: (a: Applicat
       </label>
       <label className="lbl">Notes<textarea className="field" style={{ minHeight: 70 }} value={form.notes} onChange={set("notes")} /></label>
       <ErrorText error={error} />
-      <div><button className="btn" disabled={!dirty}>Save details</button></div>
+      <div><SaveButton saved={saved && !dirty} disabled={!dirty}>Save details</SaveButton></div>
     </form>
   );
 }

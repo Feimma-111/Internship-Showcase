@@ -165,6 +165,21 @@ sponsorship.
 - **Open in Simplify.** Applications imported from Simplify get two buttons:
   **Open in Simplify** for the job's page on Simplify, and **Open posting** for
   the company's own page.
+- **Three views.** *Pipeline* is a board: drag a card to another column to
+  change its status. *Table* lists everything, with the status editable in
+  place. *Timeline* shows what happened week by week, under what's coming up.
+- **Undo.** Every status change can be undone for a few seconds, which puts the
+  application back exactly as it was. Dropping a card on *Closed* marks it
+  rejected.
+- **Filter.** By stage, by country or US state (read from each location), or by
+  searching.
+- **Deadlines.** Give an application its next deadline, with a time if there is
+  one. The soonest show at the top with the time left.
+- **Pick up where you left off.** The page, view and filters come back the next
+  time you open the app in the same browser.
+- **Keyboard.** `⌘K` (`Ctrl K`) finds any application, page or action, and `/`
+  goes to search. On the board, the arrow keys move between cards, `Shift` with
+  the left or right arrow changes a card's column, and `Enter` opens it.
 - **Track each one.** Open an application to see:
   - its status history (applied → online assessment → screen → interview →
     final round → offer);
@@ -470,7 +485,7 @@ slightly different ways in different applications still counts as one.
 
 | Table | What it holds |
 |---|---|
-| `applications` | the company, role, status, dates and notes |
+| `applications` | the company, role, status, dates, next deadline and notes |
 | `events` | every status change, with its date |
 | `resume` | the text and what was read from it |
 | `analyses` | odds checks |
@@ -568,6 +583,14 @@ with [Recharts](https://recharts.org) for the charts.
   answer is complete.
 - **Rendering AI answers:** `components/Markdown.tsx` turns the AI's Markdown
   into React elements and never inserts raw HTML.
+- **Motion:** `motion.tsx` has the timings and the few animations CSS can't do
+  alone, such as cards gliding to a new place, on the browser's own Web
+  Animations API. Only position, scale and opacity move, everyday interactions
+  finish within 220 ms, and nothing moves if your system asks for reduced motion.
+- **Status changes:** they show at once and are saved in the background. If
+  saving fails, the card goes back and a message says why.
+- **Session:** `session.ts` keeps where you left off in the browser's local
+  storage, and ignores anything in it that's no longer valid.
 - **Themes:** light and dark come from color variables in `styles.css`. The
   theme follows your system unless you pick one in Settings.
 
@@ -587,7 +610,7 @@ documents them at http://127.0.0.1:8100/docs.
 
 | Area | Endpoints |
 |---|---|
-| Applications | `GET/POST /api/applications`, `GET/PATCH/DELETE /api/applications/{id}`, `POST …/status`, `…/snooze`, `…/followed-up` |
+| Applications | `GET/POST /api/applications`, `GET/PATCH/DELETE /api/applications/{id}`, `POST …/status`, `…/restore` (undo), `…/snooze`, `…/followed-up` |
 | Import | `POST /api/import/preview`, `POST /api/import/commit`, `GET /api/simplify`, `POST /api/simplify/sync` |
 | Reminders | `GET /api/reminders`, `POST /api/reminders/seen` |
 | Showcase | `GET /api/overview`, `POST /api/brag` |
@@ -620,8 +643,13 @@ frontend/src/
   App.tsx                 the page shell, menu and AI status
   api.ts                  typed client for the API
   pages/                  Showcase, Applications, Ghosted, Odds, Ask AI, Resume, Settings
-  components/             application panel, CSV import, people you know, the pop-up when
-                          you open the app (WhileAway.tsx), Markdown, shared UI
+  motion.tsx              animation timings and helpers
+  places.ts, deadline.ts, session.ts
+                          countries and states from locations, time left, where you left off
+  components/             the board, timeline and place filter, ⌘K (Palette.tsx), application
+                          panel, CSV import, people you know, the pop-up when you open the
+                          app (WhileAway.tsx), Markdown, shared UI
+frontend/tests/           tests for places, deadlines and the saved session
 deploy/                   the optional Mac app (build script, what it does, its icon), and the
                           Raspberry Pi setup for the listings watcher
 tests/                    unit and API tests, with a fake Ollama server
@@ -634,7 +662,7 @@ docs/screenshots/         the images in this README
 .venv/bin/python -m unittest discover -s tests -t .
 ```
 
-There are 160 tests. They use a made-up student's resume, job posting and
+There are 163 tests. They use a made-up student's resume, job posting and
 Simplify-style CSV (`tests/support.py`), and a fake Ollama server
 (`tests/fake_ollama.py`) that answers like the real one, streaming included.
 They never touch your own data.
@@ -648,4 +676,11 @@ They never touch your own data.
 | `test_chat.py` | the facts the chat gets, trimming the conversation, the number check, streaming and saving answers, an answer cut off partway |
 | `test_simplify.py` | Simplify links, importing new exports from a folder, reminders, reading postings from a link (served by a local test server), and refusing private addresses |
 | `test_watch.py` | the watcher's filters, and that each new listing is sent once, even when a check or notification fails |
-| `test_api.py` | the whole API end to end with the AI off |
+| `test_api.py` | the whole API end to end with the AI off, including deadlines and undo |
+
+The website's own logic (places, deadlines and the saved session) has 7 more
+tests, which need Node 22.18 or newer:
+
+```bash
+cd frontend && npm test
+```

@@ -157,6 +157,16 @@ class ApplicationPatch(BaseModel):
     location: Optional[str] = None
     url: Optional[str] = None
     notes: Optional[str] = None
+    due_at: Optional[str] = None
+
+
+class RestoreIn(BaseModel):
+    """An application as it was before a status change, for Undo."""
+    status: str
+    applied_on: Optional[str] = None
+    due_at: Optional[str] = None
+    snoozed_until: Optional[str] = None
+    event_ids: List[int]
 
 
 class StatusIn(BaseModel):
@@ -174,6 +184,18 @@ def _iso(value: Optional[str], field: str) -> Optional[str]:
     if parsed > today():
         raise HTTPException(400, f"{field} can't be in the future")
     return parsed.isoformat()
+
+
+def _due(value: Optional[str]) -> Optional[str]:
+    """A deadline: a day, or a day and a time ("2026-10-02T17:00")."""
+    if not value:
+        return None
+    for shape in ("%Y-%m-%d", "%Y-%m-%dT%H:%M"):
+        try:
+            return datetime.strptime(value, shape).strftime(shape)
+        except ValueError:
+            continue
+    raise HTTPException(400, "Deadline: use a date like 2026-10-02, with a time if there is one")
 
 
 @app.get("/api/applications")
@@ -210,6 +232,8 @@ def patch_application(app_id: int, body: ApplicationPatch, store: Store = Depend
     fields = body.model_dump(exclude_unset=True)
     if "applied_on" in fields:
         fields["applied_on"] = _iso(fields["applied_on"], "Date applied")
+    if "due_at" in fields:
+        fields["due_at"] = _due(fields["due_at"])
     store.update_application(app_id, fields)
     return enrich(store.get_application(app_id), settings_of(store), today())
 
@@ -220,6 +244,18 @@ def set_status(app_id: int, body: StatusIn, store: Store = Depends(get_store)) -
     if body.status not in STATUSES:
         raise HTTPException(400, "unknown status")
     store.set_status(app_id, body.status, _iso(body.on_date, "Date"), note=body.note.strip())
+    return enrich(store.get_application(app_id), settings_of(store), today())
+
+
+@app.post("/api/applications/{app_id}/restore")
+def restore(app_id: int, body: RestoreIn, store: Store = Depends(get_store)) -> Dict[str, Any]:
+    """Undo a status change."""
+    _app_or_404(store, app_id)
+    if body.status not in STATUSES:
+        raise HTTPException(400, "unknown status")
+    store.restore_application(
+        app_id, status=body.status, applied_on=_iso(body.applied_on, "Date applied"), due_at=_due(body.due_at),
+        snoozed_until=body.snoozed_until, event_ids=body.event_ids)
     return enrich(store.get_application(app_id), settings_of(store), today())
 
 

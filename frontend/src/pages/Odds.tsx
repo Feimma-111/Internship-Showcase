@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { PageProps } from "../App";
 import { api, type Analysis, type Posting, type Selectivity, type SkillCheck } from "../api";
-import { ErrorText, MeterRow, Spinner, StatusChip, toast } from "../components/ui";
+import { ErrorText, Segmented, MeterRow, Spinner, StatusChip, toast } from "../components/ui";
 import { monthLabel, plural, shortDate } from "../format";
 import { go, useAsync } from "../hooks";
 
@@ -180,12 +180,8 @@ function NewCheck({ aiOn, model, appId, onDone }: {
       </div>
       <div className="stack" style={{ gap: 6 }}>
         <span className="lbl">How selective is the company?</span>
-        <div className="segmented" role="group">
-          {SELECTIVITY.map((s) => (
-            <button type="button" key={s.label} aria-pressed={form.selectivity === s.id}
-              onClick={() => setForm({ ...form, selectivity: s.id })}>{s.label}</button>
-          ))}
-        </div>
+        <Segmented label="How selective" options={SELECTIVITY} value={form.selectivity}
+          onChange={(selectivity) => setForm({ ...form, selectivity })} />
         <span className="hint">Auto guesses from the company name (big tech, quant and top banks count as very selective).</span>
       </div>
       <ErrorText error={error} />
@@ -329,11 +325,8 @@ function CheckView({ id, aiOn, onDeleted, onChanged }: { id: number; aiOn: boole
         </section>
         <section className="card stack" style={{ gap: 12 }}>
           <div className="card-head" style={{ marginBottom: 0 }}><h2>Company selectivity</h2></div>
-          <div className="segmented" role="group">
-            {SELECTIVITY.slice(1).map((s) => (
-              <button key={s.label} aria-pressed={r.selectivity === s.id} onClick={() => rescore({ selectivity: s.id! })}>{s.label}</button>
-            ))}
-          </div>
+          <Segmented label="How selective" options={SELECTIVITY.slice(1)} value={r.selectivity as Selectivity | null}
+            onChange={(selectivity) => rescore({ selectivity: selectivity! })} />
           <p className="hint">
             At very selective companies even a strong fit is a reach for most applicants, so the verdict drops a step.
           </p>

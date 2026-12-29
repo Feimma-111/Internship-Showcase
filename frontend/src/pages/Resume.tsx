@@ -1,7 +1,7 @@
 import { useEffect, useState, type DragEvent, type KeyboardEvent } from "react";
 import type { PageProps } from "../App";
 import { api, type Profile } from "../api";
-import { ErrorText, Spinner, toast } from "../components/ui";
+import { ErrorText, Segmented, Spinner, toast } from "../components/ui";
 import { shortDate } from "../format";
 import { useAsync } from "../hooks";
 
@@ -134,12 +134,9 @@ export function Resume({ ai, version, changed }: PageProps) {
             </div>
             <div className="stack" style={{ gap: 6 }}>
               <span className="lbl">Will you need visa sponsorship?</span>
-              <div className="segmented" role="group">
-                {([[true, "Yes"], [false, "No"], [null, "Not set"]] as const).map(([value, label]) => (
-                  <button key={label} aria-pressed={(profile.needs_sponsorship ?? null) === value}
-                    onClick={() => edit({ needs_sponsorship: value })}>{label}</button>
-                ))}
-              </div>
+              <Segmented label="Visa sponsorship" value={profile.needs_sponsorship ?? null}
+                onChange={(needs_sponsorship) => edit({ needs_sponsorship })}
+                options={[{ id: true, label: "Yes" }, { id: false, label: "No" }, { id: null, label: "Not set" }]} />
               <span className="hint">Many postings won't sponsor. This is how the odds check knows whether that rules you out.</span>
             </div>
             <div className="form-grid">

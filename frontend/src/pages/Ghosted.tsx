@@ -61,7 +61,7 @@ export function Ghosted({ version, changed }: PageProps) {
       />
       <QuietSection rows={r.quiet} onOpen={setOpen} onChanged={changed} />
 
-      {open !== null && <AppSheet id={open} onClose={() => setOpen(null)} onChange={changed} />}
+      {open !== null && <AppSheet key={open} id={open} version={version} onClose={() => setOpen(null)} onChange={changed} />}
     </div>
   );
 }
