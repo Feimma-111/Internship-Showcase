@@ -14,6 +14,7 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
 
+from . import backup
 from .models import CONTACT_KINDS, STATUSES
 
 SCHEMA = """
@@ -116,9 +117,25 @@ class Store:
         self.path = path
         if path != ":memory:":
             Path(path).parent.mkdir(parents=True, exist_ok=True)
-        self.db = sqlite3.connect(path, check_same_thread=False)
+        # Waits up to 10 seconds for another request's write to finish. The
+        # journal stays SQLite's default, not WAL: writes here are tiny and
+        # rare, and it keeps all your data in the one file between them, so a
+        # plain copy of showcase.db is always complete.
+        self.db = sqlite3.connect(path, timeout=10, check_same_thread=False)
         self.db.row_factory = sqlite3.Row
+        try:
+            self._prepare()
+        except BaseException:
+            self.db.close()
+            raise
+
+    def _prepare(self) -> None:
+        """Create what's missing, and bring an older database up to date."""
         self.db.execute("PRAGMA foreign_keys = ON")
+        if self.path != ":memory:":
+            backup.make_private(Path(self.path))
+            if self._needs_upgrade():
+                backup.before_upgrade(self.path)   # if this fails, so does the upgrade
         self.db.executescript(SCHEMA)
         for table, column, kind in MIGRATIONS:
             have = {r["name"] for r in self.db.execute(f"PRAGMA table_info({table})")}
@@ -131,6 +148,14 @@ class Store:
                 self.db.execute("UPDATE applications SET url = '' WHERE url <> '' "
                                 "AND url NOT LIKE 'http://%' AND url NOT LIKE 'https://%'")
             self.set_json("fixed:links", True)
+
+    def _needs_upgrade(self) -> bool:
+        tables = {r["name"] for r in self.db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+        if "applications" not in tables:
+            return False   # brand new
+        return "meta" not in tables or not self.get_json("fixed:links") or any(
+            column not in {r["name"] for r in self.db.execute(f"PRAGMA table_info({table})")}
+            for table, column, _ in MIGRATIONS)
 
     def close(self) -> None:
         self.db.close()

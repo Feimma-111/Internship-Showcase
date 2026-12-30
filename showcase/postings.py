@@ -19,6 +19,7 @@ network), the download is capped, and nothing is sent but the request itself.
 from __future__ import annotations
 
 import html
+import http.client
 import ipaddress
 import json
 import re
@@ -26,12 +27,13 @@ import socket
 import urllib.error
 import urllib.parse
 import urllib.request
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 MAX_BYTES = 10_000_000
 MAX_TEXT = 16_000
 MIN_TEXT = 400       # shorter than this, the page didn't really include the posting
 TIMEOUT = 15.0
+MAX_REDIRECTS = 10
 USER_AGENT = "Mozilla/5.0 (compatible; InternshipShowcase/1.0)"
 
 # Tests serve pages from this computer; the app itself never fetches private addresses.
@@ -65,39 +67,106 @@ def simplify_links(url: str) -> Dict[str, Optional[str]]:
 
 def is_link(value: Any) -> bool:
     """A real web address (Simplify writes "N/A" when a job has none)."""
-    return isinstance(value, str) and bool(re.match(r"^https?://[^\s/]+", value.strip(), re.I))
+    if not isinstance(value, str) or not re.match(r"^https?://[^\s/]+", value.strip(), re.I):
+        return False
+    try:
+        urllib.parse.urlparse(value.strip()).port
+    except ValueError:                      # such as http://[::1/ or a port over 65535
+        return False
+    return True
 
 
 # ------------------------------------------------------------------ fetching
 
-def _check_host(url: str) -> None:
-    parsed = urllib.parse.urlparse(url)
+_NAT64 = ipaddress.ip_network("64:ff9b::/96")   # IPv4 addresses as seen from IPv6-only networks
+
+
+def is_public(text: str) -> bool:
+    """Whether an IP address is on the open internet. An IPv4 address wrapped
+    in an IPv6 one is judged by the address inside."""
+    address = ipaddress.ip_address(text.split("%")[0])
+    if address.version == 6:
+        if address.ipv4_mapped:
+            address = address.ipv4_mapped
+        elif address in _NAT64:
+            address = ipaddress.IPv4Address(int(address) & 0xFFFFFFFF)
+        elif address.is_site_local:
+            return False
+    return address.is_global and not address.is_multicast
+
+
+def _addresses(host: str, port: int) -> List[str]:
+    """The host's IP addresses, or PostingError if any of them isn't public."""
+    try:
+        found = [info[4][0] for info in socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)]
+    except (socket.gaierror, UnicodeError) as exc:
+        raise PostingError(f"couldn't find {host}. Check the link") from exc
+    if not ALLOW_PRIVATE and not all(is_public(address) for address in found):
+        raise PostingError("only public job pages can be fetched, not addresses on this computer or your network")
+    return found
+
+
+def _check_link(url: str) -> None:
+    try:
+        parsed = urllib.parse.urlparse(url)
+        parsed.port                         # raises ValueError if it isn't a real port
+    except ValueError as exc:
+        raise PostingError("that link isn't a valid web address") from exc
     if parsed.scheme not in ("http", "https") or not parsed.hostname:
         raise PostingError("that isn't a web link. It should start with https://")
-    if ALLOW_PRIVATE:
-        return
-    try:
-        infos = socket.getaddrinfo(parsed.hostname, parsed.port or (443 if parsed.scheme == "https" else 80))
-    except (socket.gaierror, UnicodeError) as exc:
-        raise PostingError(f"couldn't find {parsed.hostname}. Check the link") from exc
-    for info in infos:
-        address = ipaddress.ip_address(info[4][0].split("%")[0])
-        if not address.is_global:
-            raise PostingError("only public job pages can be fetched, not addresses on this computer or your network")
+
+
+def _connect(address, timeout=TIMEOUT, source_address=None, **_):
+    """Look the host up once, check it, and connect to that same address.
+    Checking first and letting the connection look it up again would let a
+    site answer with a public address, then a private one."""
+    host, port = address
+    error: Optional[OSError] = None
+    for ip in _addresses(host, port):
+        try:
+            return socket.create_connection((ip, port), timeout, source_address)
+        except OSError as exc:
+            error = exc
+    raise error or OSError(f"no address for {host}")
+
+
+class _Http(http.client.HTTPConnection):
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._create_connection = _connect
+
+
+class _Https(http.client.HTTPSConnection):
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._create_connection = _connect
+
+
+class _HttpHandler(urllib.request.HTTPHandler):
+    def http_open(self, req):  # type: ignore[override]
+        return self.do_open(_Http, req)
+
+
+class _HttpsHandler(urllib.request.HTTPSHandler):
+    def https_open(self, req):  # type: ignore[override]
+        return self.do_open(_Https, req)
 
 
 class _SafeRedirects(urllib.request.HTTPRedirectHandler):
+    max_redirections = MAX_REDIRECTS
+
     def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[override]
-        _check_host(newurl)
+        _check_link(newurl)
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-_opener = urllib.request.build_opener(_SafeRedirects)
+# Always connects directly: through a proxy, the proxy would do the looking up, unchecked.
+_opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _HttpHandler, _HttpsHandler, _SafeRedirects)
 
 
 def _get(url: str, *, accept: str = "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8") -> tuple[str, str]:
     """(final URL, body text)."""
-    _check_host(url)
+    _check_link(url)
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": accept,
                                                    "Accept-Language": "en-US,en;q=0.8"})
     try:
@@ -113,11 +182,14 @@ def _get(url: str, *, accept: str = "text/html,application/xhtml+xml,application
             raise PostingError("that posting is gone. It has probably closed") from exc
         raise PostingError(f"that site didn't send the posting (error {exc.code}). "
                            "Open it and paste the description instead") from exc
-    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+    except (OSError, http.client.HTTPException, ValueError) as exc:
         raise PostingError("couldn't reach that site. Check the link and your connection") from exc
     if len(data) > MAX_BYTES:
         raise PostingError("that page is too large to read")
-    return final, data.decode(charset, errors="replace")
+    try:
+        return final, data.decode(charset, errors="replace")
+    except LookupError:                     # a character set that doesn't exist
+        return final, data.decode("utf-8", errors="replace")
 
 
 def _get_json(url: str) -> Any:

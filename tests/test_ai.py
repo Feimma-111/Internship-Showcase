@@ -5,13 +5,11 @@ import tempfile
 import unittest
 from unittest import mock
 
-from fastapi.testclient import TestClient
-
 from showcase import ai
 from showcase.api import app
 
 from .fake_ollama import FakeOllama
-from .support import CSV, JOB, RESUME
+from .support import CSV, JOB, RESUME, local_client
 
 
 class ClientTest(unittest.TestCase):
@@ -121,7 +119,7 @@ class ApiWithAITest(unittest.TestCase):
         os.environ["SHOWCASE_DB"] = os.path.join(self.dir.name, "test.db")
         ai.forget_status()
         self.fake = FakeOllama().__enter__()
-        self.client = TestClient(app)
+        self.client = local_client(app)
         self.client.put("/api/settings", json={"ai_url": self.fake.url, "ai_fallback": False})
 
     def tearDown(self):

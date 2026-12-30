@@ -47,7 +47,7 @@ still works, using built-in rules.
 From the project folder:
 
 ```bash
-python3 -m venv .venv
+python3.15 -m venv .venv
 ```
 
 ```bash
@@ -55,12 +55,13 @@ python3 -m venv .venv
 ```
 
 ```bash
-cd frontend && npm install && npm run build && cd ..
+cd frontend && npm ci && npm run build && cd ..
 ```
 
 Every Python package is pinned in `requirements.txt`, including the packages
 those packages depend on, so a fresh install gets exactly the tested versions.
-On Windows, use `.venv\Scripts\python` instead of `.venv/bin/python`.
+On Windows, use `py -3.15 -m venv .venv` for the first command, and
+`.venv\Scripts\python` instead of `.venv/bin/python` everywhere.
 
 ### Run
 
@@ -101,6 +102,31 @@ outside the project, so deleting or re-cloning the project can't touch it:
 
 Set `SHOWCASE_DB` to use another file, for example to try the app with demo
 data without touching your own.
+
+### Backups
+
+The app copies the database into a `backups` folder beside it:
+
+- **once a day**, the first time you use it that day (the newest 30 are kept);
+- **before upgrading** a database made by an older version (the newest 10 are
+  kept). If that copy can't be made, the upgrade doesn't happen.
+
+Each copy is checked for damage before it counts. On macOS and Linux, only your
+user can read the database and its backups. They're on the same disk as the
+original, so they won't help if the disk fails.
+
+To make a copy now and list them all:
+
+```bash
+.venv/bin/python -m showcase.backup
+```
+
+To put one back, use its path from that list. Your current data is copied
+first, so this can be undone the same way:
+
+```bash
+.venv/bin/python -m showcase.backup --restore "<path to the backup>"
+```
 
 ### Adding the AI
 
@@ -399,7 +425,8 @@ safeguard.
    The model gets this summary with each question, along with as much of the
    recent conversation as fits. A free-form answer can't be filtered point by
    point, so `chat.unverified` lists any number in the answer that isn't in
-   the facts or in your question. The app shows those under the answer, as
+   the facts or in your question, treating `$120k` and `120,000`, or 21 days and
+   3 weeks, as the same. The app shows those under the answer, as
    numbers to double-check.
 
 Connecting to the model is handled in `ai.connect`. It tries the configured
@@ -504,7 +531,25 @@ application reached before it closed, and how long it's been silent. Imports
 mark dates they had to guess as estimates.
 
 New tables are created on startup if they're missing, and new columns are
-added by a short list of migrations. So an older database upgrades itself.
+added by a short list of migrations. So an older database upgrades itself,
+after `backup.py` has copied it.
+
+The database uses SQLite's default journal rather than WAL. Writes are small and
+rare, so WAL wouldn't be faster in any way you'd notice, and this keeps all your
+data in the one file. A request that finds the database busy waits up to 10
+seconds.
+
+### Keeping other websites out
+
+There's no sign-in, because the server only listens on your own computer. But any
+website open in your browser could still try to send it requests, so
+`api.LocalOnly` checks each one first:
+
+- it must be addressed to `127.0.0.1` or `localhost`, which stops a website from
+  pointing its own name at your computer;
+- anything that changes data must come from the app's own page (or the
+  development site on port 5174), going by the `Origin` and `Sec-Fetch-Site`
+  headers browsers add. Programs such as `curl`, which send neither, are allowed.
 
 ### CSV import
 
@@ -556,10 +601,11 @@ for each site:
 | Any other page | the schema.org `JobPosting` data many job pages include for search engines, otherwise the page's visible text, without menus, headers, footers and scripts |
 
 The fetcher only reads public addresses. It refuses this computer and
-private network addresses, including after a redirect, caps the download at
-10 MB, and explains failures in words, such as "that posting is gone" or
-"paste the description instead". What it reads is only used to fill in the
-form, and you can check and edit it before running the check.
+private network addresses, including after a redirect, and connects to the exact
+address it checked. It caps the download at 10 MB, and explains failures in
+words, such as "that posting is gone" or "paste the description instead". What it
+reads is only used to fill in the form, and you can check and edit it before
+running the check.
 
 ### Resumes
 
@@ -570,7 +616,8 @@ form, and you can check and edit it before running the check.
   library;
 - plain-text files.
 
-It then splits the text into sections and reads the fields with rules. When
+Files over 5 MB are refused, and so are Word files that unpack to far more than a
+resume would. It then splits the text into sections and reads the fields with rules. When
 the AI is on, its reading is merged in using the checks described above.
 
 ### The website
@@ -630,9 +677,11 @@ documents them at http://127.0.0.1:8100/docs.
 
 ```
 main.py                   starts the server (port 8100)
+requirements.txt          what the app needs; requirements-dev.txt adds what the tests need
 showcase/
   api.py                  the web API, and serves the built website
   store.py                SQLite: schema, migrations, every query
+  backup.py               daily and before-upgrade copies of the database, restoring one
   paths.py                where the database lives on each system
   models.py               statuses, stage order, date parsing, contact kinds
   resume.py               resume text from PDF/Word/text, rule-based reading, AI merge
@@ -663,11 +712,17 @@ docs/screenshots/         the images in this README
 
 ## Tests
 
+The tests need one more package, a test client:
+
+```bash
+.venv/bin/python -m pip install -r requirements-dev.txt
+```
+
 ```bash
 .venv/bin/python -m unittest discover -s tests -t .
 ```
 
-There are 163 tests. They use a made-up student's resume, job posting and
+There are 194 tests. They use a made-up student's resume, job posting and
 Simplify-style CSV (`tests/support.py`), and a fake Ollama server
 (`tests/fake_ollama.py`) that answers like the real one, streaming included.
 They never touch your own data.
@@ -681,6 +736,7 @@ They never touch your own data.
 | `test_chat.py` | the facts the chat gets, trimming the conversation, the number check, streaming and saving answers, an answer cut off partway |
 | `test_simplify.py` | Simplify links, importing new exports from a folder, reminders, reading postings from a link (served by a local test server), and refusing private addresses |
 | `test_watch.py` | the watcher's filters, and that each new listing is sent once, even when a check or notification fails |
+| `test_safety.py` | backups and restoring, file permissions, refusing requests from other websites, files built to fill memory, starting up |
 | `test_api.py` | the whole API end to end with the AI off, including deadlines and undo |
 
 The website's own logic (places, deadlines and the saved session) has 7 more

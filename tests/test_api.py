@@ -2,12 +2,10 @@ import os
 import tempfile
 import unittest
 
-from fastapi.testclient import TestClient
-
 from showcase import ai
 from showcase.api import app
 
-from .support import CSV, JOB, RESUME
+from .support import CSV, JOB, RESUME, local_client
 
 
 class ApiTest(unittest.TestCase):
@@ -17,7 +15,7 @@ class ApiTest(unittest.TestCase):
         self.dir = tempfile.TemporaryDirectory()
         os.environ["SHOWCASE_DB"] = os.path.join(self.dir.name, "test.db")
         ai.forget_status()
-        self.client = TestClient(app)
+        self.client = local_client(app)
         r = self.client.put("/api/settings", json={"ai_url": "", "ai_fallback": False})
         self.assertEqual(r.status_code, 200)
 

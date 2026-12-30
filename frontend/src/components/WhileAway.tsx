@@ -35,6 +35,7 @@ export function WhileAway({ onChanged }: { onChanged: () => void }) {
     (async () => {
       const sync = await api.simplifySync().catch(() => null);
       if (sync?.imported) onChanged();
+      if (sync?.error) toast(`Simplify import: ${sync.error}`);   // once per visit; Settings keeps showing it
       const due = await api.reminders().catch(() => null);
       const r = sync?.imported ? sync.last?.result : undefined;
       const news = r && r.added + r.updated > 0 ? sync : null;

@@ -7,11 +7,11 @@ import tempfile
 import unittest
 from datetime import date, timedelta
 
-from fastapi.testclient import TestClient
-
 from showcase import ai, insights
 from showcase.api import app as web
 from showcase.store import Store
+
+from .support import local_client
 
 TODAY = date(2026, 11, 30)
 
@@ -251,7 +251,7 @@ class FollowUpApiTest(unittest.TestCase):
         self.dir = tempfile.TemporaryDirectory()
         os.environ["SHOWCASE_DB"] = os.path.join(self.dir.name, "test.db")
         ai.forget_status()
-        self.c = TestClient(web)
+        self.c = local_client(web)
         self.c.put("/api/settings", json={"ai_url": "", "ai_fallback": False})
 
     def tearDown(self):

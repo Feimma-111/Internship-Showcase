@@ -7,14 +7,12 @@ import tempfile
 import unittest
 from datetime import date, timedelta
 
-from fastapi.testclient import TestClient
-
 from showcase import ai, chat
 from showcase.api import app as web, settings_of
 from showcase.store import Store
 
 from .fake_ollama import CHAT_REPLY, FAIL_AFTER, FakeOllama
-from .support import RESUME
+from .support import RESUME, local_client
 
 
 def lines(response):
@@ -94,13 +92,26 @@ class ChatFactsTest(unittest.TestCase):
         self.assertEqual(chat.unverified("1. Ask about H-1B\n2. Apply in Q3\n3) Use GPT4", known), [])
         self.assertEqual(chat.unverified("Wait 45 days. Then 45 more.", known), ["45"])   # listed once
 
+    def test_number_check_knows_the_same_amount_written_another_way(self):
+        for known, answer in (("pays $120,000", "It pays $120k."), ("pays $120k", "It pays 120,000."),
+                              ("GPA: 3.8", "Your 3.80 GPA"), ("GPA: 3.80", "Your 3.8 GPA"),
+                              ("no news for 21 days", "It's been 3 weeks."), ("a 2-week wait", "Wait 14 days."),
+                              ("raised $2.5M", "They raised $2,500,000."), ("nothing", "Look into your 401k.")):
+            self.assertEqual(chat.unverified(answer, known), [], answer)
+        # Different amounts still stand out, invented salaries included.
+        for known, answer, flagged in (("pays $120k", "It pays $150k.", ["$150k"]), ("GPA: 3.8", "Your 3.85 GPA", ["3.85"]),
+                                       ("no news for 21 days", "It's been 4 weeks.", ["4"]),
+                                       ("21 applications", "It's been 3 weeks.", ["3"]),
+                                       ("sent 120", "It pays $120k.", ["$120k"])):
+            self.assertEqual(chat.unverified(answer, known), flagged, answer)
+
 
 class ContactsApiTest(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
         os.environ["SHOWCASE_DB"] = os.path.join(self.dir.name, "test.db")
         ai.forget_status()
-        self.c = TestClient(web)
+        self.c = local_client(web)
         self.c.put("/api/settings", json={"ai_url": "", "ai_fallback": False})
 
     def tearDown(self):
@@ -142,7 +153,7 @@ class ChatApiTest(unittest.TestCase):
         os.environ["SHOWCASE_DB"] = os.path.join(self.dir.name, "test.db")
         ai.forget_status()
         self.fake = FakeOllama().__enter__()
-        self.c = TestClient(web)
+        self.c = local_client(web)
         self.c.put("/api/settings", json={"ai_url": self.fake.url, "ai_fallback": False})
         applied = (date.today() - timedelta(days=39)).isoformat()
         self.c.post("/api/applications", json={"company": "Zillow", "role": "SWE Intern", "applied_on": applied})
@@ -236,7 +247,7 @@ class ResumeFactsTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             os.environ["SHOWCASE_DB"] = os.path.join(folder, "test.db")
             try:
-                c = TestClient(web)
+                c = local_client(web)
                 c.put("/api/settings", json={"ai_url": "", "ai_fallback": False})
                 c.post("/api/resume?filename=resume.txt&use_ai=false", content=RESUME.encode())
                 store = Store(os.environ["SHOWCASE_DB"])

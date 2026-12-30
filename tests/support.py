@@ -1,6 +1,14 @@
 """Shared test data: a made-up student's resume, a job posting, and a CSV like
 Simplify's export. None of it is real."""
 
+from fastapi.testclient import TestClient
+
+
+def local_client(app):
+    """A test client at the app's real address: requests for any other are refused."""
+    return TestClient(app, base_url="http://127.0.0.1:8100")
+
+
 RESUME = """\
 Jordan Avery
 jordan.avery@example.edu | github.com/javery

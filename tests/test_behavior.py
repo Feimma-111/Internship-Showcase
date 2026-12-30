@@ -7,13 +7,11 @@ import tempfile
 import unittest
 from datetime import date, timedelta
 
-from fastapi.testclient import TestClient
-
 from showcase import ai, importer, insights, odds, resume
 from showcase.api import app
 from showcase.store import Store
 
-from .support import JOB, RESUME
+from .support import JOB, RESUME, local_client
 
 
 def make_pdf(text: str) -> bytes:
@@ -315,7 +313,7 @@ class MoreApiTest(unittest.TestCase):
         self.dir = tempfile.TemporaryDirectory()
         os.environ["SHOWCASE_DB"] = os.path.join(self.dir.name, "test.db")
         ai.forget_status()
-        self.c = TestClient(app)
+        self.c = local_client(app)
         self.c.put("/api/settings", json={"ai_url": "", "ai_fallback": False})
 
     def tearDown(self):

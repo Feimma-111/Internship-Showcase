@@ -1,0 +1,8 @@
+# What the tests need, on top of the app itself. Pinned the same way.
+-r requirements.txt
+
+httpx==0.28.1          # FastAPI's test client
+
+# What that depends on
+certifi==2026.11.20
+httpcore==1.0.9

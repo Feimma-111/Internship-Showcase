@@ -11,7 +11,8 @@ from __future__ import annotations
 
 import re
 from datetime import date
-from typing import Any, Dict, List, Optional, Sequence
+from decimal import Decimal
+from typing import Any, Dict, List, Optional, Sequence, Set
 
 from . import insights
 from .models import CLOSED, CONTACT_KINDS, LABELS, OPEN_STAGES, month_label
@@ -215,18 +216,41 @@ def build_messages(fact_text: str, history: Sequence[Dict[str, Any]], question: 
     return [{"role": "system", "content": system}, *kept, {"role": "user", "content": question}]
 
 
-_NUMBER = re.compile(r"(?<![A-Za-z\d.])\d[\d,]*(?:\.\d+)?(?![A-Za-z\d])")
+_NUMBER = re.compile(r"(\$\s?)?(?<![A-Za-z\d.])(\d[\d,]*(?:\.\d+)?)([kKmM])?(?![A-Za-z\d])")
+_LENGTH = re.compile(r"[\s-]*(day|week)s?\b", re.IGNORECASE)
 _LIST_MARKER = re.compile(r"(?m)^\s*\d+[.)]\s+")
 
 
 def unverified(answer: str, known: str) -> List[str]:
     """Numbers in the answer that appear nowhere in the facts or the
-    conversation. List numbering and numbers inside words (H-1B, Q3) are
-    ignored."""
-    seen = {n.replace(",", "") for n in _NUMBER.findall(known)}
+    conversation. The same amount written another way counts as known: 3.8 and
+    3.80, $120k and 120,000, 21 days and 3 weeks. List numbering and numbers
+    inside words (H-1B, Q3, 401k) are ignored."""
+    seen: Set[Decimal] = set()
+    seen_days: Set[Decimal] = set()
+    for match in _NUMBER.finditer(known):
+        seen.add(_value(match))
+        days = _days(match, known)
+        if days is not None:
+            seen_days.add(days)
     out: List[str] = []
-    for number in _NUMBER.findall(_LIST_MARKER.sub("", answer)):
-        plain = number.replace(",", "").rstrip(".")
-        if plain not in seen and number not in out:
-            out.append(number)
+    text = _LIST_MARKER.sub("", answer)
+    for match in _NUMBER.finditer(text):
+        dollars, digits, suffix = match.groups()
+        if suffix and not dollars:
+            continue
+        shown = f"${digits}{suffix}" if suffix else digits.rstrip(",")
+        if _value(match) not in seen and _days(match, text) not in seen_days and shown not in out:
+            out.append(shown)
     return out
+
+
+def _value(match: "re.Match[str]") -> Decimal:
+    scale = {"k": 1_000, "m": 1_000_000}.get((match[3] or "").lower(), 1)
+    return Decimal(match[2].replace(",", "")) * scale      # Decimal: 3.8 == 3.80
+
+
+def _days(match: "re.Match[str]", text: str) -> Optional[Decimal]:
+    """The length in days, if the number is followed by "days" or "weeks"."""
+    unit = _LENGTH.match(text, match.end())
+    return _value(match) * (7 if unit[1].lower() == "week" else 1) if unit else None

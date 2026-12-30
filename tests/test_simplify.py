@@ -19,13 +19,11 @@ from pathlib import Path
 from typing import Dict, Tuple
 from unittest import mock
 
-from fastapi.testclient import TestClient
-
 from showcase import ai, importer, postings
 from showcase.api import app
 from showcase.store import Store
 
-from .support import CSV
+from .support import CSV, local_client
 
 CLICK = "https://simplify.jobs/jobs/click/dd7e4a73-a780-435c-a813-3c63f5bf274f"
 SIMPLIFY_CSV = """\
@@ -100,7 +98,7 @@ class ApiCase(unittest.TestCase):
         self.downloads = Path(self.dir.name, "Downloads")
         self.downloads.mkdir()
         ai.forget_status()
-        self.client = TestClient(app)
+        self.client = local_client(app)
         r = self.client.put("/api/settings", json={"ai_url": "", "ai_fallback": False,
                                                    "simplify_folder": str(self.downloads)})
         self.assertEqual(r.status_code, 200)
@@ -302,6 +300,78 @@ class PostingsTest(unittest.TestCase):
                     postings.fetch(url)
                 self.assertIn("only public job pages", str(caught.exception))
 
+    def test_which_addresses_are_public(self):
+        for address in ("::ffff:127.0.0.1", "::ffff:10.0.0.1", "169.254.169.254", "100.64.0.1", "224.0.0.1", "ff02::1",
+                        "ff0e::1", "0.0.0.0", "fe80::1%en0", "fd00::1", "fec0::1", "64:ff9b::7f00:1", "2002:7f00:1::"):
+            self.assertFalse(postings.is_public(address), address)
+        for address in ("8.8.8.8", "2606:4700::1111", "::ffff:8.8.8.8", "64:ff9b::808:808"):
+            self.assertTrue(postings.is_public(address), address)
+
+    def test_a_private_address_is_refused_before_connecting(self):
+        with mock.patch.object(postings, "ALLOW_PRIVATE", False), \
+                mock.patch.object(postings.socket, "create_connection") as connect:
+            for host in ("[::ffff:127.0.0.1]", "169.254.169.254", "100.64.0.1", "224.0.0.1"):
+                for scheme in ("http", "https"):
+                    with self.assertRaises(postings.PostingError) as caught:
+                        postings.fetch(f"{scheme}://{host}/latest/meta-data")
+                    self.assertIn("only public job pages", str(caught.exception))
+        connect.assert_not_called()
+
+    def test_connects_to_the_address_it_checked(self):
+        # A name that answers with a public address first and a private one after.
+        answers = [[(2, 1, 6, "", ("93.184.216.34", 80))], [(2, 1, 6, "", ("127.0.0.1", 80))]]
+        with mock.patch.object(postings, "ALLOW_PRIVATE", False), \
+                mock.patch.object(postings.socket, "getaddrinfo", side_effect=answers) as lookup, \
+                mock.patch.object(postings.socket, "create_connection", side_effect=OSError("offline")) as connect:
+            with self.assertRaises(postings.PostingError):
+                postings.fetch("http://rebind.example/job")
+        self.assertEqual(lookup.call_count, 1)
+        self.assertEqual([c.args[0] for c in connect.call_args_list], [("93.184.216.34", 80)])
+
+    def test_redirects_are_checked_too(self):
+        real = postings.is_public
+        _Pages.pages["/inside"] = (302, "", "http://169.254.169.254/latest/meta-data")
+        _Pages.pages["/file"] = (302, "", "file:///etc/passwd")
+        _Pages.pages["/ftp"] = (302, "", "ftp://example.com/x")
+        _Pages.pages["/loop"] = (302, "", "/loop")
+        # The test server itself counts as public here, and nothing else private does.
+        with mock.patch.object(postings, "ALLOW_PRIVATE", False), \
+                mock.patch.object(postings, "is_public", side_effect=lambda a: a == "127.0.0.1" or real(a)):
+            for path, words in (("/inside", "only public job pages"), ("/file", "couldn't|web link|error 302"),
+                                ("/ftp", "web link"), ("/loop", "error 302")):
+                with self.assertRaises(postings.PostingError) as caught:
+                    postings.fetch(self.base + path)
+                self.assertRegex(str(caught.exception), words)
+
+    def test_download_limit_does_not_trust_the_stated_length(self):
+        class Endless(BaseHTTPRequestHandler):
+            def do_GET(self):  # noqa: N802
+                self.send_response(200)
+                self.end_headers()              # no Content-Length
+                try:
+                    while True:
+                        self.wfile.write(b"x" * 65536)
+                except OSError:
+                    pass
+
+            def log_message(self, *args):
+                pass
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Endless)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        with mock.patch.object(postings, "MAX_BYTES", 200_000), self.assertRaises(postings.PostingError) as caught:
+            postings.fetch(f"http://127.0.0.1:{server.server_address[1]}/")
+        self.assertIn("too large", str(caught.exception))
+
+    def test_malformed_links_are_explained(self):
+        for url in ("http://example.com:99999/", "http://[::1/", "http://exa mple.com/a b"):
+            with self.assertRaises(postings.PostingError):
+                postings.fetch(url)
+        # One saved on an application mustn't stop the list from loading.
+        self.assertEqual(postings.simplify_links("http://[::1/"), {"simplify": None, "posting": None})
+
     def test_hiring_systems_use_their_apis(self):
         calls = []
 
@@ -332,7 +402,7 @@ class PostingsTest(unittest.TestCase):
         self.assertIn("Workday", str(caught.exception))
 
     def test_api(self):
-        client = TestClient(app)
+        client = local_client(app)
         r = client.post("/api/odds/fetch", json={"url": self.base + "/structured"})
         self.assertEqual(r.status_code, 200, r.text)
         self.assertEqual(r.json()["company"], "Globex")

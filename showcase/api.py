@@ -12,19 +12,62 @@ from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import ai, chat, importer, insights, odds, postings, resume
+from . import ai, backup, chat, importer, insights, odds, postings, resume
 from .models import CONTACT_KINDS, LABELS, STATUSES, parse_date
 from .paths import FRONTEND_DIST, database_path
 from .store import Store
 
 app = FastAPI(title="Internship Showcase")
 
+LOCAL_HOSTS = {"127.0.0.1", "localhost"}
+DEV_ORIGINS = {"http://127.0.0.1:5174", "http://localhost:5174"}   # `npm run dev`, see frontend/vite.config.ts
+
+
+def refusal(method: str, host: str, origin: Optional[str], fetch_site: Optional[str]) -> Optional[str]:
+    """Why a request isn't from this app's own page, or None if it may go ahead.
+
+    There's no sign-in, so without this any website open in your browser could
+    send requests here. A page on another site always carries its own Origin,
+    which it can't change. The Host check stops a site from pointing its own
+    name at this computer to look like the same site (DNS rebinding).
+    Programs like curl send neither Origin nor Sec-Fetch-Site and are allowed."""
+    if host.lower().partition(":")[0] not in LOCAL_HOSTS:
+        return "open the app at its own address, http://127.0.0.1:8100"
+    if method in ("GET", "HEAD", "OPTIONS"):
+        return None        # these change nothing, and the browser keeps the answers from other sites
+    if origin is not None:
+        allowed = origin.lower() == f"http://{host.lower()}" or origin.lower() in DEV_ORIGINS
+    else:
+        allowed = fetch_site in (None, "same-origin", "none")
+    return None if allowed else "changes can only be made from the app itself"
+
+
+class LocalOnly:
+    """Turns away requests made by other websites, before any endpoint runs."""
+
+    def __init__(self, app: Any) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        if scope["type"] == "http":
+            headers = Request(scope).headers
+            reason = refusal(scope["method"], headers.get("host", ""), headers.get("origin"),
+                             headers.get("sec-fetch-site"))
+            if reason:
+                await JSONResponse({"detail": reason}, status_code=403)(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
+
+
+app.add_middleware(LocalOnly)
+
 
 def get_store() -> Iterator[Store]:
+    backup.daily(database_path())
     store = Store(database_path())
     try:
         yield store
@@ -643,9 +686,11 @@ def get_resume_text(store: Store = Depends(get_store)) -> Dict[str, str]:
 @app.post("/api/resume")
 async def upload_resume(request: Request, filename: str = Query(..., max_length=200), use_ai: bool = True,
                         store: Store = Depends(get_store)) -> Dict[str, Any]:
-    data = await request.body()
+    data = bytearray()
+    async for chunk in request.stream():
+        data += chunk[:resume.MAX_BYTES + 1 - len(data)]   # the rest is dropped, so a huge file can't fill memory
     try:
-        text = resume.extract_text(filename, data)
+        text = resume.extract_text(filename, bytes(data))
     except resume.ResumeError as exc:
         raise HTTPException(400, str(exc))
     parsed = resume.read_rules(text)
@@ -860,7 +905,10 @@ if FRONTEND_DIST.is_dir():
 
     @app.get("/{path:path}", include_in_schema=False)
     def site(path: str) -> FileResponse:
-        target = (FRONTEND_DIST / path).resolve()
+        try:
+            target = (FRONTEND_DIST / path).resolve()
+        except ValueError:                  # characters no file name can have
+            raise HTTPException(404, "not found")
         if path and target.is_file() and FRONTEND_DIST.resolve() in target.parents:
             return FileResponse(target)
         return FileResponse(FRONTEND_DIST / "index.html")

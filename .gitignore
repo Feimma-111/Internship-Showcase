@@ -1,5 +1,16 @@
 # Your data lives in ~/Library/Application Support/Internship Showcase, never here
 *.db
+*.db-*
+*.partial
+backups/
+watch.json
+watch-state.json
+
+# Personal files that could end up here by accident: resumes and Simplify exports
+*.csv
+*.pdf
+*.doc
+*.docx
 
 # Python
 .venv/

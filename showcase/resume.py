@@ -11,6 +11,7 @@ from __future__ import annotations
 import io
 import re
 import zipfile
+import zlib
 from typing import Any, Dict, List, Optional
 from xml.etree import ElementTree
 
@@ -18,6 +19,10 @@ from .models import parse_month
 from .skills import canonical, find_skills, mentioned_in
 
 MAX_BYTES = 5 * 1024 * 1024
+# A .docx is a zip, and a small one can unpack to gigabytes. A real resume's
+# text is well under 1 MB of XML in a few dozen files.
+MAX_DOCX_XML = 10 * 1024 * 1024
+MAX_DOCX_FILES = 2000
 
 
 class ResumeError(ValueError):
@@ -49,7 +54,7 @@ def extract_text(filename: str, data: bytes) -> str:
 
 def _pdf_text(data: bytes) -> str:
     from pypdf import PdfReader  # imported here so the rest works without it
-    from pypdf.errors import PdfReadError
+    from pypdf.errors import PyPdfError
 
     try:
         reader = PdfReader(io.BytesIO(data))
@@ -65,7 +70,7 @@ def _pdf_text(data: bytes) -> str:
             except Exception:
                 pages.append(page.extract_text() or "")
         return "\n".join(pages)
-    except (PdfReadError, ValueError, KeyError) as exc:
+    except (PyPdfError, ValueError, KeyError) as exc:
         raise ResumeError("couldn't read that PDF") from exc
 
 
@@ -75,10 +80,15 @@ _W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 def _docx_text(data: bytes) -> str:
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as zf:
-            xml = zf.read("word/document.xml")
-    except (zipfile.BadZipFile, KeyError) as exc:
-        raise ResumeError("couldn't read that Word file") from exc
-    root = ElementTree.fromstring(xml)
+            if len(zf.infolist()) > MAX_DOCX_FILES:
+                raise ResumeError("that Word file has far more inside than a resume should")
+            with zf.open("word/document.xml") as part:
+                xml = part.read(MAX_DOCX_XML + 1)   # counts what's really unpacked, not what the file claims
+        if len(xml) > MAX_DOCX_XML:
+            raise ResumeError("that Word file is far larger inside than a resume should be")
+        root = ElementTree.fromstring(xml)
+    except (zipfile.BadZipFile, zlib.error, KeyError, EOFError, RuntimeError, ElementTree.ParseError) as exc:
+        raise ResumeError("couldn't read that Word file") from exc   # RuntimeError: password-protected
     lines = []
     for para in root.iter(f"{_W}p"):
         parts = []
