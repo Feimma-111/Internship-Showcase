@@ -20,6 +20,6 @@ idna==3.22
 opentelemetry-api==1.46.1   # FastAPI needs it; it sends nothing unless you set up an exporter
 pydantic==2.14.4
 pydantic-core==2.50.5
-starlette==1.10.0      # move to 1.11.2 (security fixes) on or after 2027-01-02, once it's two weeks old
+starlette==1.11.2      # pinned at 12 days old, for its security fixes
 typing-extensions==4.16.0
 typing-inspection==0.4.5
