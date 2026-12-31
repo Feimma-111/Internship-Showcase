@@ -24,10 +24,10 @@ still works, using built-in rules.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/showcase-dark.png">
-  <img alt="The Showcase page: headline numbers (applications sent, heard back, moved forward, interviews, offers) and a wall of wins grouped by the furthest stage each application reached" src="docs/screenshots/showcase-light.png">
+  <img alt="The app in its own Mac window, on the Showcase page: headline numbers (applications sent, heard back, moved forward, interviews, offers) and a wall of wins grouped by the furthest stage each application reached" src="docs/screenshots/showcase-light.png">
 </picture>
 
-<sub>All screenshots use made-up demo data: a fictional student and fictional companies.</sub>
+<sub>Screenshots show the [Mac app window](#run); the website looks the same in a browser. They use made-up demo data: a fictional student and fictional companies.</sub>
 
 **Contents:** [Getting started](#getting-started) ·
 [Using the app](#using-the-app) ·
