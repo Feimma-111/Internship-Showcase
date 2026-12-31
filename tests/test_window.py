@@ -80,6 +80,15 @@ class WindowTest(unittest.TestCase):
         self.assertNotRegex((ROOT / "requirements.txt").read_text().lower(), "pywebview|pyobjc")
 
 
+class MacAppTest(unittest.TestCase):
+    def test_app_starts_a_program_not_a_script(self):
+        """macOS gives a script's file access to the shell running it, never to the
+        app, so permission to use Documents would be refused whatever you choose."""
+        script = (ROOT / "deploy" / "make-mac-app.sh").read_text()
+        name = script.split("<key>CFBundleExecutable</key><string>")[1].split("<")[0]
+        self.assertRegex(script, rf'cc .*-o "\$APP/Contents/MacOS/{name}"')
+
+
 class InstallTest(unittest.TestCase):
     public = ROOT / "frontend" / "public"
 

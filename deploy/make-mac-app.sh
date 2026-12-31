@@ -5,7 +5,7 @@
 # Its icon is deploy/mac-icon.svg.
 #
 # With requirements-mac.txt installed, the app has its own window
-# (deploy/mac-window-app.sh). Without it, it opens your browser
+# (deploy/mac-window-app.c). Without it, it opens your browser
 # (deploy/mac-app.applescript).
 #
 #   deploy/make-mac-app.sh                 # build it
@@ -43,39 +43,41 @@ for size in 16 32 128 256 512; do
 done
 iconutil -c icns "$ICONSET" -o "$WORK/applet.icns"
 
-# The app window needs pywebview, and the small Python program that a normal
-# (python.org or Homebrew) Python keeps for Mac apps.
-STUB=""
+# The app window needs pywebview, a normal (python.org or Homebrew) Python, and
+# Apple's command line tools (which git on a Mac comes with) to compile it.
+PYTHON=""
 if [ -z "${BROWSER:-}" ] && .venv/bin/python -c "import webview" 2> /dev/null; then
-  STUB="$(.venv/bin/python -c 'import sys; print(sys.base_prefix + "/Resources/Python.app/Contents/MacOS/Python")')"
-  [ -f "$STUB" ] || { echo "This Python can't have its own window in an app, so the app will open your browser."; STUB=""; }
+  PYTHON="$(.venv/bin/python -c 'import sys, sysconfig; print(sys.base_prefix + "/" + (sysconfig.get_config_var("PYTHONFRAMEWORK") or "-"))')"
+  if [ ! -f "$PYTHON" ]; then
+    echo "This Python can't run inside an app, so the app will open your browser."; PYTHON=""
+  elif ! xcode-select -p > /dev/null 2>&1; then
+    echo "The app window needs Apple's command line tools (xcode-select --install), so the app will open your browser."; PYTHON=""
+  fi
 fi
 
-if [ -n "$STUB" ]; then
+if [ -n "$PYTHON" ]; then
   echo "Building the app, with its own window..."
   rm -rf "$APP"
   mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
   cp "$WORK/applet.icns" "$APP/Contents/Resources/AppIcon.icns"
-  sed -e "s|__PROJECT__|$PROJECT|g" -e "s|__PORT__|$PORT|g" deploy/mac-window-app.sh > "$APP/Contents/MacOS/launch"
-  cp "$STUB" "$APP/Contents/MacOS/Internship Showcase"
-  chmod 755 "$APP/Contents/MacOS/"*
+  sed -e "s|__PROJECT__|$PROJECT|g" -e "s|__PYTHON__|$PYTHON|g" -e "s|__PORT__|$PORT|g" \
+    deploy/mac-window-app.c > "$WORK/app.c"
+  cc -O1 -Wall -o "$APP/Contents/MacOS/Internship Showcase" "$WORK/app.c" -framework CoreFoundation
   cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>CFBundleName</key><string>Internship Showcase</string>
   <key>CFBundleIdentifier</key><string>local.internship-showcase</string>
-  <key>CFBundleExecutable</key><string>launch</string>
+  <key>CFBundleExecutable</key><string>Internship Showcase</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>1.0</string>
   <key>NSHighResolutionCapable</key><true/>
-  <key>LSArchitecturePriority</key><array><string>$(uname -m)</string></array>
   <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
   <key>NSDownloadsFolderUsageDescription</key><string>To import the newest Simplify export from your Downloads folder.</string>
 </dict></plist>
 PLIST
-  codesign --force --sign - "$APP/Contents/MacOS/Internship Showcase" 2> /dev/null
   codesign --force --sign - "$APP" 2> /dev/null
   touch "$APP"
   echo "Done: $APP"

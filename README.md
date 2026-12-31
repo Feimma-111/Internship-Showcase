@@ -87,11 +87,13 @@ On a Mac there are two shortcuts:
   Dock. Links to job postings open in your browser. Closing the window or
   quitting stops the server. The server's output goes to
   `~/Library/Logs/Internship Showcase.log`. Without `requirements-mac.txt`, the
-  same script makes an app that opens your browser instead. Run it again after
-  moving the project folder.
+  same script makes an app that opens your browser instead. Building the
+  window needs Apple's command line tools (`xcode-select --install`), which you
+  have if `git` works. Run the script again after moving the project folder or
+  updating Python.
 
   macOS asks before an app may read your Downloads folder (for Simplify
-  exports), or Documents if the project is kept there. It asks again each time
+  exports), or Documents if the project is kept there. It may ask again after
   you rebuild the app.
 
 `main.py --window` opens the same window from Terminal.
@@ -744,7 +746,7 @@ The tests need one more package, a test client:
 .venv/bin/python -m unittest discover -s tests -t .
 ```
 
-There are 202 tests. They use a made-up student's resume, job posting and
+There are 203 tests. They use a made-up student's resume, job posting and
 Simplify-style CSV (`tests/support.py`), and a fake Ollama server
 (`tests/fake_ollama.py`) that answers like the real one, streaming included.
 They never touch your own data.
