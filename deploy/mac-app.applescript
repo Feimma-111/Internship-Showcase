@@ -82,9 +82,9 @@ end fileExists
 
 on serverUp()
 	try
-		-- -f: only a real answer from the app counts, so another program
+		-- Looks for something only this app's answer has, so another program
 		-- on this port doesn't fool it.
-		do shell script "curl -sf -m 1 -o /dev/null " & appURL & "/api/settings"
+		do shell script "curl -sf -m 1 " & appURL & "/api/meta | grep -q '\"contact_kinds\"'"
 		return true
 	on error
 		return false
