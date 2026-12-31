@@ -30,6 +30,11 @@ export function applyTheme(choice: ThemeChoice) {
   const root = document.documentElement;
   if (choice === "system") delete root.dataset.theme;
   else root.dataset.theme = choice;
+  // The phone's status bar follows a theme picked in Settings, not just the phone's own.
+  for (const meta of document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')) {
+    const own = meta.media.includes("dark") ? "dark" : "light";
+    meta.content = (choice === "system" ? own : choice) === "dark" ? "#0e1014" : "#f5f6f8";
+  }
   try {
     localStorage.setItem("theme", choice);
   } catch {

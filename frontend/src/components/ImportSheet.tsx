@@ -82,7 +82,7 @@ export function ImportSheet({ onClose, onDone }: { onClose: () => void; onDone: 
       ) : (
         <>
           <label className="dropzone">
-            <input type="file" accept=".csv,text/csv,.tsv,.txt" className="sr-only" onChange={(e) => pick(e.target.files?.[0])} />
+            <input type="file" accept=".csv,.tsv,.txt" className="sr-only" onChange={(e) => pick(e.target.files?.[0])} />
             <strong>{fileName || "Choose a CSV file"}</strong>
             <span className="hint">{fileName ? "Choose another file" : "Simplify export, or any spreadsheet saved as CSV"}</span>
           </label>

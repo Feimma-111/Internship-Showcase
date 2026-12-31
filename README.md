@@ -76,18 +76,38 @@ On a Mac there are two shortcuts:
 
 - Double-click **Internship Showcase.command** in Finder. It runs the same
   server in a Terminal window; close the window to stop it.
-- Or build a real Mac app with its own icon:
+- Or build an app with its own window, no browser around it:
 
   ```bash
+  .venv/bin/python -m pip install -r requirements-mac.txt
   deploy/make-mac-app.sh
   ```
 
-  This makes **Internship Showcase.app** in the project folder. Opening it
-  starts the server and opens your browser, and the app stays in the Dock
-  while the server runs. Quitting it stops the server. The server's output
-  goes to `~/Library/Logs/Internship Showcase.log`. The app has the project
-  folder's path built in, so rebuild it if you move the folder. That's also
-  why it's kept out of git.
+  This makes **Internship Showcase.app** in the project folder. Drag it to the
+  Dock. Links to job postings open in your browser. Closing the window or
+  quitting stops the server. The server's output goes to
+  `~/Library/Logs/Internship Showcase.log`. Without `requirements-mac.txt`, the
+  same script makes an app that opens your browser instead. Run it again after
+  moving the project folder.
+
+  macOS asks before an app may read your Downloads folder (for Simplify
+  exports), or Documents if the project is kept there. It asks again each time
+  you rebuild the app.
+
+`main.py --window` opens the same window from Terminal.
+
+### Install it from a browser
+
+**Mac, Safari:** with the server running, open <http://127.0.0.1:8100> and
+choose File, then Add to Dock. This gives you a window but not a server, so
+start the server first each time.
+
+**Android:** the website has what Chrome needs to install it as an app: open it
+on the phone, then menu, then Add to Home screen, then Install (in Samsung
+Internet: menu, then Add page to, then Home screen). This isn't usable yet.
+Android only installs from an `https://` address, and the server answers only
+the computer it runs on ([why](#keeping-other-websites-out)), so it first needs
+a way to be reached safely from your phone.
 
 ### Where your data is kept
 
@@ -677,7 +697,8 @@ documents them at http://127.0.0.1:8100/docs.
 
 ```
 main.py                   starts the server (port 8100)
-requirements.txt          what the app needs; requirements-dev.txt adds what the tests need
+requirements.txt          what the app needs; requirements-dev.txt adds what the tests need,
+                          requirements-mac.txt the Mac app's window
 showcase/
   api.py                  the web API, and serves the built website
   store.py                SQLite: schema, migrations, every query
@@ -693,6 +714,7 @@ showcase/
   ai.py                   Ollama client, fallback, prompts, number checks, streaming
   chat.py                 Ask AI: the facts the model gets, conversation history
   watch.py                the listings watcher; runs on its own, not part of the server
+  window.py               the app's own window on a Mac
 frontend/src/
   App.tsx                 the page shell, menu and AI status
   api.ts                  typed client for the API
@@ -722,7 +744,7 @@ The tests need one more package, a test client:
 .venv/bin/python -m unittest discover -s tests -t .
 ```
 
-There are 194 tests. They use a made-up student's resume, job posting and
+There are 202 tests. They use a made-up student's resume, job posting and
 Simplify-style CSV (`tests/support.py`), and a fake Ollama server
 (`tests/fake_ollama.py`) that answers like the real one, streaming included.
 They never touch your own data.

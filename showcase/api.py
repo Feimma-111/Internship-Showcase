@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import mimetypes
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional
@@ -900,6 +901,10 @@ def meta() -> Dict[str, Any]:
 
 # ------------------------------------------------------------------ the website
 
+mimetypes.add_type("application/manifest+json", ".webmanifest")   # not known on every computer
+# Check for a newer page each time: an app window has no reload button.
+FRESH = {"Cache-Control": "no-cache"}
+
 if FRONTEND_DIST.is_dir():
     app.mount("/assets", StaticFiles(directory=FRONTEND_DIST / "assets"), name="assets")
 
@@ -910,5 +915,5 @@ if FRONTEND_DIST.is_dir():
         except ValueError:                  # characters no file name can have
             raise HTTPException(404, "not found")
         if path and target.is_file() and FRONTEND_DIST.resolve() in target.parents:
-            return FileResponse(target)
-        return FileResponse(FRONTEND_DIST / "index.html")
+            return FileResponse(target, headers=FRESH)
+        return FileResponse(FRONTEND_DIST / "index.html", headers=FRESH)

@@ -1,0 +1,16 @@
+# The app in its own Mac window (main.py --window), on top of the app itself.
+# Optional: without these it opens in your browser. Pinned the same way as
+# requirements.txt, and kept out of it so other computers don't install them.
+-r requirements.txt
+
+pywebview==6.2.1       # a window around macOS's own WebKit
+
+# What that depends on
+bottle==0.13.5
+proxy_tools==0.1.0
+pyobjc-core==13.1
+pyobjc-framework-Cocoa==13.1
+pyobjc-framework-Quartz==13.1
+pyobjc-framework-Security==13.1
+pyobjc-framework-UniformTypeIdentifiers==13.1
+pyobjc-framework-WebKit==13.1
